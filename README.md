@@ -182,9 +182,9 @@ is not tested.
 
 ## What it collects
 
-Each collector can be turned on or off, and has its own interval (default 60 s).
-All metrics are **gauges**: each point is one reading, with the wall-clock time
-of the reading. So a gap in the data is a gap in the readings.
+Each collector can be turned on or off, and has its own interval (usually 60 s).
+All metrics are **gauges**. Live readings use the wall-clock time of the
+reading. App network usage uses the start of each completed window.
 
 Names follow the OpenTelemetry semantic conventions where they exist
 (`hw.battery.*`, `system.memory.*`, `system.filesystem.*`, `system.uptime`),
@@ -198,6 +198,8 @@ Android API it is read from, minimum Android version) is in the
 - `power` (on): screen on, battery saver, idle (Doze) mode
 - `boot` (on): uptime, boot count, boot time; one log record per boot (needs `exporter.logs_endpoint`)
 - `network` (on): active network and its transports, Wi-Fi connected, signal strength, link speed
+- `app_network` (off): bytes per app on cellular and Wi-Fi, split by metered status.
+  Needs [Usage access](docs/metrics.md#collector-app_network).
 - `device` (on): RAM and the space on `/data`
 - `thermal` (on): thermal status and headroom
 - `apps` ¹ (off): is each configured package running
@@ -251,6 +253,7 @@ default. Example (all keys):
     "power":   { "enabled": true, "interval": 60 },
     "boot":    { "enabled": true, "interval": 300 },
     "network": { "enabled": true, "interval": 60 },
+    "app_network": { "enabled": false, "interval": 3600, "backfill_start": "" },
     "device":  { "enabled": true, "interval": 300 },
     "thermal": { "enabled": false },
     "apps":            { "enabled": false, "interval": 60, "packages": "com.example.a, com.example.b" },
@@ -279,7 +282,9 @@ default. Example (all keys):
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
 | `collectors.NAME.enabled` | `false` | The Shizuku collectors: NAME is `apps`, `boot_reason`, `batterystats` or `thermal_sensors` |
 | `collectors.apps.packages` | empty | Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
-| `collectors.NAME.interval` | `60` | Seconds, 10–86400 |
+| `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage defaults to `3600` |
+| `collectors.app_network.enabled` | `false` | Collect per-app network usage after Usage access is granted |
+| `collectors.app_network.backfill_start` | empty | First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
 | `collectors.battery.current_unit` | `auto` | Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
 | `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first |
 | `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped |
@@ -288,7 +293,7 @@ default. Example (all keys):
 | `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
 
 A wrong value (a bad type, a number out of range, an unknown `wake_policy`
-or `current_unit`)
+or `current_unit`, or an invalid `backfill_start` date)
 rejects the whole import, and the config in use stays as it was. An unknown
 key is ignored with a warning.
 
