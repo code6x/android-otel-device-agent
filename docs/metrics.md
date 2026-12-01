@@ -90,13 +90,14 @@ Default: off. Set `collectors.app_network.enabled` to `true` and grant
 Android grants Usage access through an app-op for `android.permission.PACKAGE_USAGE_STATS`.
 The agent also asks for `android.permission.QUERY_ALL_PACKAGES` (granted at
 install, nothing to do), so it can look up the package names for the UIDs
-Android reports. Without it, Android 11+ hides most apps and they show as `unknown`. With Usage access off, the status gauge is 0 and the other collectors
+Android reports. Without it, Android 11+ hides most apps and they show as `unknown`.
+With Usage access off, the status gauge is 0 and the other collectors
 keep running.
 
 | Name | Type | Unit | Attributes | Source | What |
 |---|---|---|---|---|---|
 | `device.app.network.io` | gauge | `By` | `app.package`, `app.uid`, `network.connection.type` (`cellular`, `wifi`), `network.metered` (`true`, `false`), `network.io.direction` (`receive`, `transmit`) | `NetworkStatsManager.querySummary` | Bytes over one completed two-hour UTC window. Zero-byte directions are omitted |
-| `device.agent.app_network.enabled` | gauge | `1` | none | `AppOpsManager.checkOpNoThrow(GET_USAGE_STATS)`; a `SecurityException` from the query also gives 0 | 1 when Usage access is granted, 0 when access is missing |
+| `device.agent.app_network.enabled` | gauge | `1` | none | `AppOpsManager.checkOpNoThrow(GET_USAGE_STATS)`, and `checkSelfPermission(PACKAGE_USAGE_STATS)` when the app-op is at its default; a `SecurityException` from the query also gives 0 | 1 when Usage access is granted, 0 when access is missing |
 
 `app.package` is a comma-separated list in sorted order for shared UIDs.
 The special names are `removed` for `UID_REMOVED`, `tethering` for
@@ -108,8 +109,9 @@ uses two-hour windows at even UTC hours and waits an hour after each window
 ends so Android can record recent traffic. The queries cover cellular and
 Wi-Fi. Android handles attribution on the underlying networks when a VPN is
 active. On Android 8.0 and 8.1 the cellular query needs the SIM's subscriber
-ID, which the agent does not read, so only Wi-Fi points are sent there.
-Cellular needs Android 9 or later. `device.app.network.io` uses the OpenTelemetry direction attribute and
+ID, which the agent does not read, so the cellular query returns nothing
+there and only Wi-Fi points are sent. Cellular needs Android 9 or later.
+`device.app.network.io` uses the OpenTelemetry direction attribute and
 a custom name because `system.network.io` describes a running interface
 counter. Sum these gauge values over time for traffic totals.
 
@@ -123,7 +125,7 @@ is 3600 seconds. A receiver must accept samples as old as the backfill.
 Data cost: one point per app, network, metered state and direction in each
 window with traffic, plus one status point per poll. On an emulator a
 simulated day gave 62 usage points and 24 status points. A device with more
-active apps sends more, about a few hundred points per day.
+active apps sends more.
 
 For example, in VictoriaMetrics, sum the received and transmitted bytes for
 each app over the previous 24 hours on metered networks:
