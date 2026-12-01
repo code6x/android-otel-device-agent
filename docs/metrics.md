@@ -106,7 +106,9 @@ Each summary query returns totals for its requested time range. The collector
 uses two-hour windows at even UTC hours and waits an hour after each window
 ends so Android can record recent traffic. The queries cover cellular and
 Wi-Fi. Android handles attribution on the underlying networks when a VPN is
-active. `device.app.network.io` uses the OpenTelemetry direction attribute and
+active. On Android 8.0 and 8.1 the cellular query needs the SIM's subscriber
+ID, which the agent does not read, so only Wi-Fi points are sent there.
+Cellular needs Android 9 or later. `device.app.network.io` uses the OpenTelemetry direction attribute and
 a custom name because `system.network.io` describes a running interface
 counter. Sum these gauge values over time for traffic totals.
 
@@ -116,6 +118,11 @@ to a UTC date (`YYYY-MM-DD`) to start at midnight on that date instead. The
 available history depends on what Android retains. The agent resumes after
 its last queued window on later polls and restarts. The default poll interval
 is 3600 seconds. A receiver must accept samples as old as the backfill.
+
+Data cost: one point per app, network, metered state and direction in each
+window with traffic, plus one status point per poll. On an emulator a
+simulated day gave 62 usage points and 24 status points. A device with more
+active apps sends more, about a few hundred points per day.
 
 For example, in VictoriaMetrics, sum the received and transmitted bytes for
 each app over the previous 24 hours on metered networks:
