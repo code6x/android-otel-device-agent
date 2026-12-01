@@ -25,13 +25,14 @@ class FileQueue(
     }
 
     @Synchronized
-    fun add(body: ByteArray): File {
+    fun add(body: ByteArray, suffix: String = ""): File {
         val now = clock()
-        var seq = 0
-        var target: File
-        do {
-            target = File(dir, String.format(java.util.Locale.ROOT, "%013d-%04d.pb", now, seq++))
-        } while (target.exists())
+        val prefix = String.format(java.util.Locale.ROOT, "%013d-", now)
+        val lastSequence = dir.list()?.asSequence()?.filter { it.startsWith(prefix) }
+            ?.mapNotNull { it.removePrefix(prefix).substringBefore('-').substringBefore('.').toIntOrNull() }
+            ?.maxOrNull() ?: -1
+        val sequence = String.format(java.util.Locale.ROOT, "%04d", lastSequence + 1)
+        val target = File(dir, "$prefix$sequence$suffix.pb")
         val tmp = File(dir, target.name + ".tmp")
         tmp.writeBytes(body)
         if (!tmp.renameTo(target)) {
