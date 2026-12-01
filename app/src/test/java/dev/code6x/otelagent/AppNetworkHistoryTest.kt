@@ -8,6 +8,7 @@ import dev.code6x.otelagent.collect.AppNetworkHistory.WINDOW_MS
 import dev.code6x.otelagent.collect.AppNetworkRow
 import dev.code6x.otelagent.collect.Reading
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppNetworkHistoryTest {
@@ -87,6 +88,30 @@ class AppNetworkHistoryTest {
         assertEquals(listOf(WINDOW_MS), starts)
         poll(3 * WINDOW_MS + SETTLE_MS)
         assertEquals(listOf(WINDOW_MS, 2 * WINDOW_MS), starts)
+    }
+
+    @Test fun backfillSkipsExpiredHistoryButCollectsRetainedWindows() {
+        val retained = 1_000 * WINDOW_MS
+        var queries = 0
+        val pointStarts = mutableListOf<Long>()
+        AppNetworkHistory.collect(
+            retained + 2 * WINDOW_MS + SETTLE_MS,
+            0, null, { true },
+            { network, start, end ->
+                queries++
+                if (network == AppNetwork.WIFI && start <= retained && retained < end) {
+                    listOf(AppNetworkRow(42, true, 1, 0))
+                } else {
+                    emptyList()
+                }
+            },
+            { emptyList() },
+        ) { start, _, readings ->
+            if (readings.isNotEmpty()) pointStarts += start
+        }
+
+        assertEquals(listOf(retained), pointStarts)
+        assertTrue("summary queries: $queries", queries < 65)
     }
 
     @Test fun deniedOrRevokedUsageAccessReturnsOffAndLeavesTheCheckpoint() {

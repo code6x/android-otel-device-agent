@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Process
+import android.util.Log
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.OtlpEncoder
 import java.io.IOException
@@ -21,7 +22,13 @@ internal class AppNetworkCollector(private val context: Context, private val que
         // Recover a checkpoint if the app stopped after the queue rename and before saving it.
         val queuedEnd = queue.files().mapNotNull { it.nameWithoutExtension.substringAfter(MARKER, "").toLongOrNull() }
             .maxOrNull()
-        if (queuedEnd != null && queuedEnd > savedEnd()) saveEnd(queuedEnd)
+        if (queuedEnd != null && queuedEnd > savedEnd()) {
+            try {
+                saveEnd(queuedEnd)
+            } catch (e: IOException) {
+                Log.w("AppNetworkCollector", "Could not persist the recovered app network checkpoint", e)
+            }
+        }
     }
 
     fun collect(now: Long, backfillStart: LocalDate?, encoder: OtlpEncoder): Reading {
