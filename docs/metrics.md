@@ -7,8 +7,9 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 
 ## Basics
 
-- All metrics are **gauges** (OTLP type `gauge`, double values). Each point is
-  one reading and has the wall-clock time of the reading.
+- All metrics are **gauges** (OTLP type `gauge`, double values). Live readings
+  carry the wall-clock time of the reading. App network usage points carry
+  the start time of their window.
 - Log records are OTLP log records with severity `INFO`. The record name is the
   OTLP event name. The text is in the body (a string). The time is the time of the
   event, not the time of sending. Log records are sent only when
@@ -76,6 +77,67 @@ Default: on. Reads `ConnectivityManager` and `WifiManager`.
 | `device.wifi.connected` | gauge | `1` | none | The active network has `TRANSPORT_WIFI`, or `WifiInfo.getSupplicantState()` is `SupplicantState.COMPLETED` | | 1 when Wi-Fi is connected |
 | `device.wifi.rssi` | gauge | `dBm` | none | `WifiManager.getConnectionInfo().getRssi()`. Only when Wi-Fi is on and connected; -127 (no value) is left out | | Wi-Fi signal strength |
 | `device.wifi.link_speed` | gauge | `Mbit/s` | none | `WifiManager.getConnectionInfo().getLinkSpeed()`. Only when Wi-Fi is on and connected; 0 or less is left out | | Wi-Fi link speed |
+
+## Collector `app_network`
+
+Default: off. Set `collectors.app_network.enabled` to `true` and grant
+**Usage access** in one of these ways:
+
+- On the device, open **Settings → Apps → Special app access → Usage access**,
+  select the agent and turn on access.
+- For scripted setup, run `adb shell appops set dev.code6x.otelagent GET_USAGE_STATS allow`.
+
+Android grants Usage access through an app-op for `android.permission.PACKAGE_USAGE_STATS`.
+The agent also asks for `android.permission.QUERY_ALL_PACKAGES` (granted at
+install, nothing to do), so it can look up the package names for the UIDs
+Android reports. Without it, Android 11+ hides most apps and they show as `unknown`.
+With Usage access off, the status gauge is 0 and the other collectors
+keep running.
+
+| Name | Type | Unit | Attributes | Source | What |
+|---|---|---|---|---|---|
+| `device.app.network.io` | gauge | `By` | `app.package`, `app.uid`, `network.connection.type` (`cellular`, `wifi`), `network.metered` (`true`, `false`), `network.io.direction` (`receive`, `transmit`) | `NetworkStatsManager.querySummary` | Bytes over one completed two-hour UTC window. Zero-byte directions are omitted |
+| `device.agent.app_network.enabled` | gauge | `1` | none | `AppOpsManager.checkOpNoThrow(GET_USAGE_STATS)`, and `checkSelfPermission(PACKAGE_USAGE_STATS)` when the app-op is at its default; a `SecurityException` from the query also gives 0 | 1 when Usage access is granted, 0 when access is missing |
+
+`app.package` is a comma-separated list in sorted order for shared UIDs.
+The special names are `removed` for `UID_REMOVED`, `tethering` for
+`UID_TETHERING`, `root` for UID 0, and `system` for UID 1000. The label is
+`unknown` when Android gives no current package name for the UID.
+
+Each summary query returns totals for its requested time range. The collector
+uses two-hour windows at even UTC hours and waits an hour after each window
+ends so Android can record recent traffic. The queries cover cellular and
+Wi-Fi. Android handles attribution on the underlying networks when a VPN is
+active. On Android 8.0 and 8.1 the cellular query needs the SIM's subscriber
+ID, which the agent does not read, so the cellular query returns nothing
+there and only Wi-Fi points are sent. Cellular needs Android 9 or later.
+`device.app.network.io` uses the OpenTelemetry direction attribute and
+a custom name because `system.network.io` describes a running interface
+counter. Sum these gauge values over time for traffic totals.
+
+The first poll requests up to 30 days of history by default, starting at the
+first whole window in that range. Set `collectors.app_network.backfill_start`
+to a UTC date (`YYYY-MM-DD`) to start at midnight on that date instead. The
+available history depends on what Android retains. The agent resumes after
+its last queued window on later polls and restarts. The default poll interval
+is 3600 seconds. A receiver must accept samples as old as the backfill.
+
+Data cost: one point per app, network, metered state and direction in each
+window with traffic, plus one status point per poll. On an emulator a
+simulated day gave 62 usage points and 24 status points. A device with more
+active apps sends more.
+
+For example, in VictoriaMetrics, sum the received and transmitted bytes for
+each app over the previous 24 hours on metered networks:
+
+```promql
+sum by (app\.package) (
+  sum_over_time({__name__="device.app.network.io", network\.metered="true"}[1d])
+)
+```
+
+For completed UTC calendar days, evaluate at 23:59:59 UTC for each day, after
+the last window has reached the receiver.
 
 ## Collector `device`
 

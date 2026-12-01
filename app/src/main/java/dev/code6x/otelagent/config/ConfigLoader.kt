@@ -1,5 +1,8 @@
 package dev.code6x.otelagent.config
 
+import dev.code6x.otelagent.collect.AppNetworkHistory
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -48,6 +51,7 @@ object ConfigLoader {
             "power": {"enabled": true, "interval": 60},
             "boot": {"enabled": true, "interval": 60},
             "network": {"enabled": true, "interval": 60},
+            "app_network": {"enabled": false, "interval": 3600, "backfill_start": ""},
             "device": {"enabled": true, "interval": 60},
             "thermal": {"enabled": true, "interval": 60},
             "apps": {"enabled": false, "interval": 60, "packages": ""},
@@ -184,6 +188,18 @@ object ConfigLoader {
         if (opampEndpoint.isNotEmpty() && listOf("ws://", "wss://", "http://", "https://").none { opampEndpoint.startsWith(it) }) {
             throw ConfigException("opamp > endpoint: must start with ws://, wss://, http:// or https://")
         }
+        val backfill = str("collectors", AppNetworkHistory.NAME, "backfill_start")
+        val backfillStart = if (backfill.isEmpty()) null else {
+            try {
+                LocalDate.parse(backfill).also {
+                    if (it.year !in 1970..9999 || backfill.length != 10) {
+                        throw ConfigException("collectors > app_network > backfill_start: must be a date in YYYY-MM-DD format")
+                    }
+                }
+            } catch (_: DateTimeParseException) {
+                throw ConfigException("collectors > app_network > backfill_start: must be a date in YYYY-MM-DD format")
+            }
+        }
         val collectors = AgentConfig.COLLECTORS.associateWith { c ->
             CollectorConfig(
                 enabled = bool("collectors", c, "enabled"),
@@ -208,6 +224,7 @@ object ConfigLoader {
             wakePolicy = wake,
             batteryCurrentUnit = unit,
             appPackages = appPackages,
+            appNetworkBackfillStart = backfillStart,
             opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),
         )
     }

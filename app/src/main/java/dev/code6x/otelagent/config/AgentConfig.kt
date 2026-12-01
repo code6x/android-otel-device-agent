@@ -1,5 +1,8 @@
 package dev.code6x.otelagent.config
 
+import dev.code6x.otelagent.collect.AppNetworkHistory
+import java.time.LocalDate
+
 /** When the timer may wake the CPU for a reading. See the README for what each value costs. */
 enum class WakePolicy(val key: String) {
     NEVER("never"),
@@ -61,6 +64,7 @@ data class AgentConfig(
     /** `collectors > apps > packages`: the packages the apps collector looks for. */
     val appPackages: List<String> = emptyList(),
     val opamp: OpampConfig = OpampConfig(enabled = true, endpoint = ""),
+    val appNetworkBackfillStart: LocalDate? = null,
 ) {
     fun collector(name: String): CollectorConfig =
         collectors[name] ?: CollectorConfig(enabled = false, intervalSeconds = DEFAULT_INTERVAL)
@@ -69,7 +73,7 @@ data class AgentConfig(
         const val DEFAULT_INTERVAL = 60
         /** Collectors that run shell commands through Shizuku. All are off by default. */
         val SHIZUKU_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors")
-        val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal") + SHIZUKU_COLLECTORS
+        val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME) + SHIZUKU_COLLECTORS
     }
 }
 

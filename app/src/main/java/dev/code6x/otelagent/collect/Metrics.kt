@@ -36,6 +36,9 @@ object Metrics {
     val WIFI_RSSI = MetricDef("device.wifi.rssi", "dBm", "Wi-Fi signal strength")
     val WIFI_LINK_SPEED = MetricDef("device.wifi.link_speed", "Mbit/s", "Wi-Fi link speed")
 
+    val APP_NETWORK_IO = MetricDef("device.app.network.io", "By", "Bytes transferred by an app in a completed network usage window")
+    val APP_NETWORK_ENABLED = MetricDef("device.agent.app_network.enabled", "1", "1 when app network usage is available; 0 without Usage access")
+
     // device
     val MEMORY_LIMIT = MetricDef("system.memory.limit", "By", "Total RAM")
     val MEMORY_USAGE = MetricDef("system.memory.usage", "By", "RAM by state: free (available to apps) and used")
@@ -65,6 +68,7 @@ object Metrics {
         SCREEN_ON, POWER_SAVE, IDLE,
         UPTIME, BOOT_COUNT, BOOT_TIME,
         NETWORK_CONNECTED, NETWORK_TYPE, WIFI_CONNECTED, WIFI_RSSI, WIFI_LINK_SPEED,
+        APP_NETWORK_IO, APP_NETWORK_ENABLED,
         MEMORY_LIMIT, MEMORY_USAGE, MEMORY_LOW, FS_LIMIT, FS_USAGE,
         THERMAL_STATUS, THERMAL_HEADROOM,
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE,

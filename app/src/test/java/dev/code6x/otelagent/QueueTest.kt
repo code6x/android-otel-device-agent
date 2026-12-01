@@ -26,10 +26,11 @@ class QueueTest {
     @Test fun filesKeepTheirOrder() {
         val q = queue()
         q.add(byteArrayOf(1))
-        q.add(byteArrayOf(2)) // same millisecond
-        now += 10
+        q.add(byteArrayOf(2), "-app-network-7200000") // same millisecond
         q.add(byteArrayOf(3))
-        assertEquals(listOf<Byte>(1, 2, 3), q.files().map { it.readBytes()[0] })
+        now += 10
+        q.add(byteArrayOf(4))
+        assertEquals(listOf<Byte>(1, 2, 3, 4), q.files().map { it.readBytes()[0] })
     }
 
     @Test fun sizeCapDropsOldestFirst() {

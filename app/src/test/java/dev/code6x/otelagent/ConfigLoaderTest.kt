@@ -1,6 +1,5 @@
 package dev.code6x.otelagent
 
-import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.CurrentUnit
@@ -8,9 +7,11 @@ import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.WakePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.time.LocalDate
 
 class ConfigLoaderTest {
     private fun local(json: String) = ConfigLoader.load(listOf(Source.LOCAL_FILE to json))
@@ -31,19 +32,31 @@ class ConfigLoaderTest {
         assertEquals("http/protobuf", c.exporter.protocol)
         assertEquals(10, c.exporter.timeoutSeconds)
         assertEquals(
-            listOf("battery", "power", "boot", "network", "device", "thermal", "apps", "boot_reason", "batterystats", "thermal_sensors"),
+            listOf("battery", "power", "boot", "network", "device", "thermal", "app_network", "apps", "boot_reason", "batterystats", "thermal_sensors"),
             c.collectors.keys.toList(),
         )
         c.collectors.forEach { (name, it) ->
-            // The Shizuku collectors are off by default (#4); the others are on.
-            assertEquals(name, name !in AgentConfig.SHIZUKU_COLLECTORS, it.enabled)
-            assertEquals(60, it.intervalSeconds)
+            assertEquals(name, name in listOf("battery", "power", "boot", "network", "device", "thermal"), it.enabled)
+            assertEquals(if (name == "app_network") 3600 else 60, it.intervalSeconds)
         }
+        assertNull(c.appNetworkBackfillStart)
         assertTrue(c.appPackages.isEmpty())
         assertEquals(20L * 1024 * 1024, c.buffer.maxBytes)
         assertEquals(7L * 86400, c.buffer.maxAgeSeconds)
         assertTrue(c.attributes.isEmpty())
         assertEquals(CurrentUnit.AUTO, c.batteryCurrentUnit)
+    }
+
+    @Test fun appNetworkConfigAcceptsAnOptionalUtcDate() {
+        val c = local(
+            """{"collectors":{"app_network":{"enabled":true,"interval":1800,"backfill_start":"2026-02-01"}}}""",
+        ).config
+        assertTrue(c.collector("app_network").enabled)
+        assertEquals(1800, c.collector("app_network").intervalSeconds)
+        assertEquals(LocalDate.of(2026, 2, 1), c.appNetworkBackfillStart)
+        for (invalid in listOf("2026-02-29", "2026-2-1", "1969-12-31")) {
+            assertRejected("""{"collectors":{"app_network":{"backfill_start":"$invalid"}}}""", "backfill_start")
+        }
     }
 
     @Test fun batteryCurrentUnitValues() {

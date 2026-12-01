@@ -20,6 +20,8 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import dev.code6x.otelagent.collect.AppNetworkCollector
+import dev.code6x.otelagent.collect.AppNetworkHistory
 import dev.code6x.otelagent.collect.BatteryCollector
 import dev.code6x.otelagent.collect.BootCollector
 import dev.code6x.otelagent.collect.Collector
@@ -61,6 +63,7 @@ class AgentService : Service() {
     private lateinit var logQueue: FileQueue
     private lateinit var metricSender: QueueSender
     private lateinit var logSender: QueueSender
+    private lateinit var appNetwork: AppNetworkCollector
     private lateinit var collectors: List<Collector>
     private lateinit var tickLock: PowerManager.WakeLock
     private lateinit var holdLock: PowerManager.WakeLock
@@ -113,6 +116,7 @@ class AgentService : Service() {
         val queueRoot = File(filesDir, "queue")
         metricQueue = FileQueue(File(queueRoot, "metrics"), 0, 0)
         logQueue = FileQueue(File(queueRoot, "logs"), 0, 0)
+        appNetwork = AppNetworkCollector(this, metricQueue)
         metricSender = QueueSender(metricQueue)
         logSender = QueueSender(logQueue)
         applyConfig(store.load())
@@ -255,6 +259,17 @@ class AgentService : Service() {
                 } catch (e: Exception) {
                     Log.e(TAG, "collector ${c.name} failed", e)
                     AgentState.collectors[c.name] = AgentState.CollectorState(wall, emptyList(), e.toString())
+                }
+            }
+            if (AppNetworkHistory.NAME in due) {
+                val name = AppNetworkHistory.NAME
+                try {
+                    val status = appNetwork.collect(wall, loaded.config.appNetworkBackfillStart, encoder)
+                    readings += status
+                    AgentState.collectors[name] = AgentState.CollectorState(wall, listOf(status), null)
+                } catch (e: Exception) {
+                    Log.e(TAG, "collector $name failed", e)
+                    AgentState.collectors[name] = AgentState.CollectorState(wall, emptyList(), e.toString())
                 }
             }
             if (AgentConfig.SHIZUKU_COLLECTORS.any { loaded.config.collector(it).enabled }) {
