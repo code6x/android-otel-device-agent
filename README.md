@@ -41,8 +41,8 @@ These parts are only on `main`. The APK of v0.1.0 does not have them:
 - the `app_network` collector (bytes per app);
 - the `collectors.battery.current_unit` key ([Battery current unit](#battery-current-unit)).
 
-v0.1.0 ignores the config keys of these parts, with a warning on the app
-screen. Its own docs are the
+When you import a JSON config, v0.1.0 ignores the keys of these parts, with a
+warning on the app screen. It does not read managed configurations at all. Its own docs are the
 [README of v0.1.0](https://github.com/code6x/android-otel-device-agent/blob/v0.1.0/README.md).
 
 To use these parts now, build the app from `main` (see
@@ -230,7 +230,8 @@ Android API it is read from, minimum Android version) is in the
 - `thermal_sensors` ¹ (off): temperature of each sensor
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
-dropped queue files, wake, Shizuku state ¹) with every reading.
+dropped queue files, wake) with every reading. When a Shizuku collector is on, it also sends the
+Shizuku state ¹.
 
 ¹ A Shizuku collector: off by default, see [Shizuku collectors](#shizuku-collectors-optional).
 [Not in v0.1.0](#what-is-not-released-yet).
@@ -308,7 +309,7 @@ the table below):
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
 | `collectors.NAME.enabled` | `false` | Not in v0.1.0. The Shizuku collectors: NAME is `apps`, `boot_reason`, `batterystats` or `thermal_sensors` |
 | `collectors.apps.packages` | empty | Not in v0.1.0. Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
-| `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage defaults to `3600` |
+| `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage defaults to `3600`. In v0.1.0 NAME is only `battery`, `power`, `boot`, `network`, `device` or `thermal` |
 | `collectors.app_network.enabled` | `false` | Not in v0.1.0. Collect per-app network usage after Usage access is granted |
 | `collectors.app_network.backfill_start` | empty | Not in v0.1.0. First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
 | `collectors.battery.current_unit` | `auto` | Not in v0.1.0. Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
