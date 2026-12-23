@@ -585,6 +585,17 @@ released. Test records: [`docs/mvp-tests.md`](docs/mvp-tests.md),
 [`docs/remote-config-tests.md`](docs/remote-config-tests.md). Releases: [`docs/release.md`](docs/release.md).
 Test results of the MVP: [`docs/mvp-tests.md`](docs/mvp-tests.md).
 
+## How this project is made
+
+AI agents write most of the code, and other agents review it. A person decides
+what is built and what is released, and answers for it.
+You may use AI tools for your changes too: see
+[CONTRIBUTING.md](CONTRIBUTING.md#ai-tools).
+
+## Security
+
+To report a vulnerability in private, see [SECURITY.md](SECURITY.md).
+
 ## License
 
 Apache-2.0, see [LICENSE](LICENSE).

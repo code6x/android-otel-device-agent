@@ -6,7 +6,8 @@ Thank you for helping. Bug reports, phone reports and pull requests are welcome.
 
 Use the issue templates. Please give:
 
-- the phone model, the Android version and the app version (on the app screen);
+- the phone model, the Android version and the app version (Android's App info
+  screen of the app);
 - what you expected and what happened;
 - the config you use, **without** tokens, header values or private endpoints;
 - logcat lines if you have them: `adb logcat -s OtelAgent`.
@@ -15,6 +16,8 @@ Do not post secrets, tokens or the address of your own receiver in an issue.
 
 A phone that drops readings (gaps in the data) is useful to know. Say which
 setup checklist items are done (README, "Setup checklist").
+
+A security problem does not go in a public issue: see [SECURITY.md](SECURITY.md).
 
 ## Build and test
 
@@ -39,6 +42,20 @@ configurations and OpAMP on an emulator.
   type, attributes, collector and source.
 - A new config key: add it to the config table in the README.
 - Use plain, simple English in docs and messages.
+
+## How this project is made
+
+AI agents write most of the code, and other agents review it. A person decides
+what is built and what is released, and answers for it.
+
+### AI tools
+
+You may use AI tools too. You answer for what you send:
+
+- understand the change, so that you can explain it;
+- run it: build it, run the tests, and try it on an emulator first;
+- keep it small;
+- when a tool wrote a big part, say in the pull request which tool.
 
 ## License
 
