@@ -5,6 +5,9 @@ source of truth: the metric list is `collect/Metrics.kt`, and the readings are
 made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 [README](../README.md).
 
+This page describes `main`. The parts marked "Not in v0.1.0" are not in the
+newest release yet.
+
 ## Basics
 
 - All metrics are **gauges** (OTLP type `gauge`, double values). Live readings
@@ -38,7 +41,7 @@ Default: on. Reads the sticky `Intent.ACTION_BATTERY_CHANGED` and `BatteryManage
 | `hw.battery.charge` | gauge | `1` | none | `Intent.ACTION_BATTERY_CHANGED` extras `EXTRA_LEVEL` / `EXTRA_SCALE` | | Battery level, 0 to 1 (0.87 = 87 %) |
 | `device.battery.voltage` | gauge | `V` | none | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_VOLTAGE` (mV, divided by 1000). Left out when 0 or less | | Battery voltage |
 | `device.battery.temperature` | gauge | `Cel` | none | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_TEMPERATURE` (tenths of °C, divided by 10) | | Battery temperature, °C |
-| `device.battery.current` | gauge | `A` | none | `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` via `getLongProperty` | | Battery current. The sign is kept as the phone gives it: positive is into the battery on most phones, but some phones (for example OnePlus) use the other sign. The unit of the raw value is chosen by `collectors.battery.current_unit`: see [Battery current unit](../README.md#battery-current-unit) |
+| `device.battery.current` | gauge | `A` | none | `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` via `getLongProperty` | | Battery current. The sign is kept as the phone gives it: positive is into the battery on most phones, but some phones (for example OnePlus) use the other sign. The unit of the raw value is chosen by `collectors.battery.current_unit` (not in v0.1.0, which always reads µA): see [Battery current unit](../README.md#battery-current-unit) |
 | `device.battery.charge_counter` | gauge | `A.h` | none | `BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER` via `getIntProperty` (µAh, divided by 1,000,000). Left out when 0 or less | | Remaining charge |
 | `device.battery.cycle_count` | gauge | `{cycle}` | none | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_CYCLE_COUNT` | 14 (API 34) | Charge cycles (only when the phone reports it) |
 | `device.battery.status` | gauge | `1` | `battery.status`: `charging`, `discharging`, `not_charging`, `full`, `unknown` | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_STATUS` | | 1 for the current status, 0 for the others |
@@ -79,6 +82,8 @@ Default: on. Reads `ConnectivityManager` and `WifiManager`.
 | `device.wifi.link_speed` | gauge | `Mbit/s` | none | `WifiManager.getConnectionInfo().getLinkSpeed()`. Only when Wi-Fi is on and connected; 0 or less is left out | | Wi-Fi link speed |
 
 ## Collector `app_network`
+
+> **Not in v0.1.0.** See [What is not released yet](../README.md#what-is-not-released-yet).
 
 Default: off. Set `collectors.app_network.enabled` to `true` and grant
 **Usage access** in one of these ways:
@@ -162,6 +167,8 @@ Default: on. Reads `PowerManager`.
 
 ## Shizuku collectors
 
+> **Not in v0.1.0.** See [What is not released yet](../README.md#what-is-not-released-yet).
+
 These four collectors run shell commands through Shizuku. They are **off by
 default**. Setup: see [Shizuku collectors](../README.md#shizuku-collectors-optional).
 If Shizuku is not ready, the collector sends nothing.
@@ -202,7 +209,7 @@ collector is due).
 
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
-| `device.agent.shizuku` | gauge | `1` | `shizuku.state`: `ready`, `not_running`, `no_permission`, `too_old` | Shizuku API (`Shizuku.pingBinder()`, `Shizuku.isPreV11()`, Shizuku permission check). Sent only when a Shizuku collector is on | | 1 for the current Shizuku state, 0 for the others |
+| `device.agent.shizuku` | gauge | `1` | `shizuku.state`: `ready`, `not_running`, `no_permission`, `too_old` | Shizuku API (`Shizuku.pingBinder()`, `Shizuku.isPreV11()`, Shizuku permission check). Sent only when a Shizuku collector is on. Not in v0.1.0 | | 1 for the current Shizuku state, 0 for the others |
 | `device.agent.start_time` | gauge | `s` | none | Start time of the app process (the app's own clock) | | Start time of the app process, Unix seconds. A new value means a new process |
 | `device.agent.queue.size` | gauge | `By` | none | Size of the disk queue for metrics (the app's own queue) | | Bytes waiting in the metrics queue (log records are not counted) |
 | `device.agent.queue.dropped` | gauge | `{file}` | none | Counter of the app's two disk queues (metrics and logs) | | Queue files dropped by the size cap or max age since the process started, both queues together |
@@ -216,8 +223,8 @@ severity `INFO`.
 | Name | Collector | Attributes | Body | Source | When |
 |---|---|---|---|---|---|
 | `device.boot` | `boot` | `device.boot.time`: Unix seconds of the boot (as text); `device.boot.count`: boot count (as text; left out when the phone has none) | `device boot` | Same as the `boot` metrics: `Settings.Global.BOOT_COUNT`, clocks | Once per boot, when the app first sees a new boot. Time of the record: the boot time |
-| `device.boot.reason` | `boot_reason` | `device.boot.reason`: reason of this boot; `device.shutdown.reason`: reason of the last shutdown | `boot reason: <reason>; last shutdown reason: <reason>` | `getprop sys.boot.reason`, `getprop sys.boot.reason.last` | Once per boot. Time of the record: the boot time |
-| `device.battery.history` | `batterystats` | `device.agent.gap.start`, `device.agent.gap.end`: UTC time as `yyyy-MM-ddTHH:mm:ssZ`. When there is a history, also: `device.battery.level.start`, `device.battery.level.end`, `device.battery.level.min`, `device.battery.level.max` (percent, as text); `device.battery.plug.changes`: each power source change with its time (empty when none) | With history: `battery from <start> to <end>: level <a>% to <b>% (min <c>%, max <d>%); power source changes: <list or none>`. Without: `no battery history for <start> to <end> (the history was reset or is empty)` | Shell command `dumpsys batterystats --history` | After a boot, or after a gap with no reading (more than 3 intervals and at least 5 min). A gap seen while Shizuku is not ready is kept and sent later. If the dump fails 3 times, the gap is dropped. Time of the record: the time of the reading |
+| `device.boot.reason` (not in v0.1.0) | `boot_reason` | `device.boot.reason`: reason of this boot; `device.shutdown.reason`: reason of the last shutdown | `boot reason: <reason>; last shutdown reason: <reason>` | `getprop sys.boot.reason`, `getprop sys.boot.reason.last` | Once per boot. Time of the record: the boot time |
+| `device.battery.history` (not in v0.1.0) | `batterystats` | `device.agent.gap.start`, `device.agent.gap.end`: UTC time as `yyyy-MM-ddTHH:mm:ssZ`. When there is a history, also: `device.battery.level.start`, `device.battery.level.end`, `device.battery.level.min`, `device.battery.level.max` (percent, as text); `device.battery.plug.changes`: each power source change with its time (empty when none) | With history: `battery from <start> to <end>: level <a>% to <b>% (min <c>%, max <d>%); power source changes: <list or none>`. Without: `no battery history for <start> to <end> (the history was reset or is empty)` | Shell command `dumpsys batterystats --history` | After a boot, or after a gap with no reading (more than 3 intervals and at least 5 min). A gap seen while Shizuku is not ready is kept and sent later. If the dump fails 3 times, the gap is dropped. Time of the record: the time of the reading |
 
 ## Resource attributes
 
