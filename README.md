@@ -42,8 +42,8 @@ These parts are only on `main`. The APK of v0.1.0 does not have them:
 - the `collectors.battery.current_unit` key ([Battery current unit](#battery-current-unit)).
 
 When you import a JSON config, v0.1.0 ignores the keys of these parts, with a
-warning on the app screen. It does not read managed configurations at all. Its own docs are the
-[README of v0.1.0](https://github.com/code6x/android-otel-device-agent/blob/v0.1.0/README.md).
+warning on the app screen. It does not read managed configurations at all. Its
+own docs are the [README of v0.1.0](https://github.com/code6x/android-otel-device-agent/blob/v0.1.0/README.md).
 
 To use these parts now, build the app from `main` (see
 [Build and test](#build-and-test)). The debug APK has another signature than the
@@ -230,8 +230,8 @@ Android API it is read from, minimum Android version) is in the
 - `thermal_sensors` ¹ (off): temperature of each sensor
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
-dropped queue files, wake) with every reading. When a Shizuku collector is on, it also sends the
-Shizuku state ¹.
+dropped queue files, wake) with every reading. When a Shizuku collector is on, it also
+sends the Shizuku state ([not in v0.1.0](#what-is-not-released-yet)).
 
 ¹ A Shizuku collector: off by default, see [Shizuku collectors](#shizuku-collectors-optional).
 [Not in v0.1.0](#what-is-not-released-yet).
