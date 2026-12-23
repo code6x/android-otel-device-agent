@@ -9,10 +9,10 @@ Please report it in private, not in a public issue:
 2. Press **Report a vulnerability**
    ([direct link](https://github.com/code6x/android-otel-device-agent/security/advisories/new)).
 
-Only the maintainers see the report. Please give:
+GitHub keeps the report private. Please give:
 
-- the app version (on the app screen) or the commit, the phone model and the
-  Android version;
+- the app version (Android's App info screen of the app) or the commit, the
+  phone model and the Android version;
 - what an attacker can do, and what they need for it (for example another app
   on the phone, or the same network);
 - the steps to repeat it, if you have them.

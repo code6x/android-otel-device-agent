@@ -6,7 +6,8 @@ Thank you for helping. Bug reports, phone reports and pull requests are welcome.
 
 Use the issue templates. Please give:
 
-- the phone model, the Android version and the app version (on the app screen);
+- the phone model, the Android version and the app version (Android's App info
+  screen of the app);
 - what you expected and what happened;
 - the config you use, **without** tokens, header values or private endpoints;
 - logcat lines if you have them: `adb logcat -s OtelAgent`.
@@ -52,7 +53,7 @@ what is built and what is released, and answers for it.
 You may use AI tools too. You answer for what you send:
 
 - understand the change, so that you can explain it;
-- run it: build it, run the tests, and try it on an emulator or a phone;
+- run it: build it, run the tests, and try it on an emulator first;
 - keep it small;
 - when a tool wrote a big part, say in the pull request which tool.
 
