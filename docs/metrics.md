@@ -235,6 +235,10 @@ position has them: most often, only the GPS gives altitude, speed and bearing. O
 metric for a position. They are values here, not attributes, because each new place would else make a
 new time series.
 
+With `min_distance`, a new position near the last one is sent with the latitude, longitude and altitude of the last one.
+Time, accuracy, speed and bearing are those of the new one. So `device.location.time` says when the phone was last
+seen near this place, and the phone can be up to `min_distance` farther away than the accuracy says. A much more accurate position replaces the place.
+
 On Android 12+, while the phone sleeps and does not move, Android can give the last position again
 with a new time.
 

@@ -56,7 +56,7 @@ object ConfigLoader {
             "app_network": {"enabled": false, "interval": 3600, "backfill_start": ""},
             "device": {"enabled": true, "interval": 60},
             "thermal": {"enabled": true, "interval": 60},
-            "location": {"enabled": false, "interval": 60, "mode": "passive", "max_age": 900, "precision": "approximate"},
+            "location": {"enabled": false, "interval": 60, "mode": "passive", "max_age": 900, "move_max_age": 0, "min_distance": 0, "precision": "approximate"},
             "apps": {"enabled": false, "interval": 60, "packages": ""},
             "boot_reason": {"enabled": false, "interval": 60},
             "batterystats": {"enabled": false, "interval": 60},
@@ -303,6 +303,9 @@ object ConfigLoader {
             "precise" -> true
             else -> throw ConfigException("collectors > location > precision: must be one of approximate, precise")
         }
+        val moveMaxAge = long("collectors", LocationCollector.NAME, "move_max_age", min = 0, max = MAX_INTERVAL.toLong()).toInt()
+        // A request can take a minute: a shorter time would leave no pause between two of them.
+        if (moveMaxAge in 1 until 60) throw ConfigException("collectors > location > move_max_age: must be 0 (off) or 60 to $MAX_INTERVAL")
         fun packages(collector: String): List<String> {
             val all = str("collectors", collector, "packages").split(',').map { it.trim() }.filter { it.isNotEmpty() }
             all.firstOrNull { !PACKAGE_NAME.matches(it) }?.let {
@@ -363,6 +366,8 @@ object ConfigLoader {
             location = LocationConfig(
                 mode = locationMode,
                 maxAgeSeconds = long("collectors", LocationCollector.NAME, "max_age", min = MIN_INTERVAL.toLong(), max = MAX_INTERVAL.toLong()).toInt(),
+                moveMaxAgeSeconds = moveMaxAge,
+                minDistanceMetres = long("collectors", LocationCollector.NAME, "min_distance", min = 0, max = 100_000).toInt(),
                 precise = precise,
             ),
             opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),

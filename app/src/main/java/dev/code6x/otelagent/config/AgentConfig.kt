@@ -73,6 +73,10 @@ enum class LocationMode(val key: String) {
 data class LocationConfig(
     val mode: LocationMode = LocationMode.PASSIVE,
     val maxAgeSeconds: Int = 900,
+    /** The same after a move of the phone: shorter. 0: a move changes nothing. */
+    val moveMaxAgeSeconds: Int = 0,
+    /** A new position nearer than this to the last one keeps the place of the last one. 0: off. */
+    val minDistanceMetres: Int = 0,
     /** The `precision` is `precise` (GPS too) and not `approximate`. */
     val precise: Boolean = false,
 )
