@@ -223,7 +223,7 @@ Android API it is read from, minimum Android version) is in the
 - `charger` ² (off): voltage, current and type of the connected power source
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
-dropped queue files, wake, battery save mode) with every reading. When a shell collector is on, it also
+dropped queue files, failed readings and sends, wake, battery save mode) with every reading. When a shell collector is on, it also
 sends the state of Shizuku, or of root when `shell.access` is `root` or `auto`. On Android 11+, each start of the service also sends one log record
 for each time the app was stopped since the last one (`device.agent.exit`: why, needs
 `exporter.logs_endpoint`). Each start and end of the

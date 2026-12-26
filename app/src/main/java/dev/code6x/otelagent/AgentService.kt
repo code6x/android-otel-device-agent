@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import dev.code6x.otelagent.AgentErrors.Signal
 import dev.code6x.otelagent.collect.AppNetworkCollector
 import dev.code6x.otelagent.collect.AppNetworkHistory
 import dev.code6x.otelagent.collect.BatteryCollector
@@ -162,8 +163,13 @@ class AgentService : Service() {
         metricQueue = FileQueue(File(queueRoot, "metrics"), 0, 0)
         logQueue = FileQueue(File(queueRoot, "logs"), 0, 0)
         appNetwork = AppNetworkCollector(this, metricQueue)
-        metricSender = QueueSender(metricQueue, onFileDone = sends::fileDone)
-        logSender = QueueSender(logQueue, onFileDone = sends::fileDone)
+        metricSender = QueueSender(
+            metricQueue,
+            onFailure = { AgentState.errors.sendFailed(Signal.METRICS, it) },
+            onSent = { AgentState.errors.lastSendMs = System.currentTimeMillis() },
+            onFileDone = sends::fileDone,
+        )
+        logSender = QueueSender(logQueue, onFailure = { AgentState.errors.sendFailed(Signal.LOGS, it) }, onFileDone = sends::fileDone)
         applyConfig(store.load())
 
         registerReceiver(powerReceiver, IntentFilter().apply {
@@ -382,6 +388,7 @@ class AgentService : Service() {
                     AgentState.collectors[c.name] = AgentState.CollectorState(wall, emptyList(), e.message)
                 } catch (e: Exception) {
                     Log.e(TAG, "collector ${c.name} failed", e)
+                    AgentState.errors.collectorFailed(c.name)
                     AgentState.collectors[c.name] = AgentState.CollectorState(wall, emptyList(), e.toString())
                 }
             }
@@ -393,6 +400,7 @@ class AgentService : Service() {
                     AgentState.collectors[name] = AgentState.CollectorState(wall, listOf(status), null)
                 } catch (e: Exception) {
                     Log.e(TAG, "collector $name failed", e)
+                    AgentState.errors.collectorFailed(name)
                     AgentState.collectors[name] = AgentState.CollectorState(wall, emptyList(), e.toString())
                 }
             }
@@ -409,6 +417,11 @@ class AgentService : Service() {
             readings += Reading(Metrics.AGENT_START_TIME, (AgentState.processStartMs / 1000).toDouble())
             readings += Reading(Metrics.AGENT_QUEUE_SIZE, metricQueue.sizeBytes().toDouble())
             readings += Reading(Metrics.AGENT_QUEUE_DROPPED, (metricQueue.dropped + logQueue.dropped).toDouble())
+            readings += AgentState.errors.readings(
+                wall,
+                loaded.config.collectors.filterValues { it.enabled }.keys,
+                if (loaded.config.exporter.logsEndpoint.isEmpty()) listOf(Signal.METRICS) else Signal.entries,
+            )
             readings += Reading(Metrics.AGENT_WAKE, if (wake) 1.0 else 0.0)
             readings += Reading(Metrics.AGENT_BATTERY_SAVE, if (saveReason != null) 1.0 else 0.0)
             try {

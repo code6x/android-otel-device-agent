@@ -81,6 +81,9 @@ object Metrics {
     val AGENT_START_TIME = MetricDef("device.agent.start_time", "s", "Start time of the app process, Unix seconds; a new value is a new process")
     val AGENT_QUEUE_SIZE = MetricDef("device.agent.queue.size", "By", "Bytes waiting in the disk queue")
     val AGENT_QUEUE_DROPPED = MetricDef("device.agent.queue.dropped", "{file}", "Queue files dropped (size cap, max age, or refused by the receiver) since the service started")
+    val AGENT_COLLECTOR_FAILURES = MetricDef("device.agent.collector.failures", "{failure}", "Readings of each collector that failed; a counter")
+    val AGENT_SEND_FAILURES = MetricDef("device.agent.send.failures", "{failure}", "Sends that failed, by kind; a counter")
+    val AGENT_LAST_SEND = MetricDef("device.agent.send.last_success", "s", "Time of the last send of metrics that the receiver took, Unix seconds")
     val AGENT_WAKE = MetricDef("device.agent.wake", "1", "1 when the timer wakes the CPU for readings (wake_policy)")
     val AGENT_BATTERY_SAVE = MetricDef("device.agent.battery_save", "1", "1 when battery save mode is on: longer intervals (battery_save)")
     val AGENT_SHIZUKU = MetricDef("device.agent.shizuku", "1", "1 for the current Shizuku state, 0 for the others; sent when a shell collector uses Shizuku")
@@ -99,7 +102,8 @@ object Metrics {
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE, APP_EXITS,
         APP_CPU_TIME, APP_MEMORY_USAGE, APP_BATTERY_USAGE,
         STORAGE_LIFE_USED, STORAGE_RESERVE, THERMAL_ZONE_TEMPERATURE, CHARGER_VOLTAGE, CHARGER_CURRENT,
-        AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU, AGENT_SHELL,
+        AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED,
+        AGENT_COLLECTOR_FAILURES, AGENT_SEND_FAILURES, AGENT_LAST_SEND, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU, AGENT_SHELL,
     )
 }
 

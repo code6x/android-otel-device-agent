@@ -1,11 +1,16 @@
 package dev.code6x.otelagent.export
 
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.GZIPOutputStream
+import javax.net.ssl.SSLException
 
 /** Where and how to send. */
 data class Target(val url: String, val headers: Map<String, String>, val timeoutSeconds: Int, val gzip: Boolean = false)
@@ -13,6 +18,38 @@ data class Target(val url: String, val headers: Map<String, String>, val timeout
 fun interface Poster {
     /** Posts one OTLP/HTTP protobuf body; returns the HTTP status. Throws IOException on a network error. */
     fun post(target: Target, body: ByteArray): Int
+}
+
+/** Why a send failed. [key] is what the receiver sees. */
+enum class SendFailure(val key: String) {
+    NO_CONNECTION("no_connection"),
+    TIMEOUT("timeout"),
+    TLS("tls"),
+    HTTP_3XX("http_3xx"),
+    HTTP_4XX("http_4xx"),
+    HTTP_5XX("http_5xx"),
+    OTHER("other"),
+    ;
+
+    companion object {
+        fun of(e: IOException): SendFailure = when (e) {
+            is SocketTimeoutException -> TIMEOUT
+            // Android 8 to 10 say it this way when the connection is lost.
+            is SSLException -> if ("I/O error during system call" in e.message.orEmpty()) NO_CONNECTION else TLS
+            // Also "connection refused" and "no route" (SocketException).
+            is UnknownHostException, is SocketException -> NO_CONNECTION
+            // The receiver closed the connection before its answer ("unexpected end of stream").
+            else -> if (e is EOFException || e.cause is EOFException) NO_CONNECTION else OTHER
+        }
+
+        /** [code]: an HTTP status that is not 2xx. */
+        fun of(code: Int): SendFailure = when (code) {
+            in 300..399 -> HTTP_3XX
+            in 400..499 -> HTTP_4XX
+            in 500..599 -> HTTP_5XX
+            else -> OTHER
+        }
+    }
 }
 
 data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error: String?) {
@@ -29,6 +66,9 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
 class QueueSender(
     private val queue: FileQueue,
     private val poster: Poster = HttpPoster,
+    private val onFailure: (SendFailure) -> Unit = {},
+    /** The receiver took a file. */
+    private val onSent: () -> Unit = {},
     /** The receiver answered, and a file left the queue: taken, or dropped as bad. */
     private val onFileDone: () -> Unit = {},
 ) {
@@ -60,16 +100,31 @@ class QueueSender(
         var error: String? = null
         for (f in queue.files()) {
             if (stopped) break
+            val body = try {
+                f.readBytes()
+            } catch (e: IOException) {
+                // A new reading removed it because the queue is full.
+                if (!f.exists()) continue
+                error = "${e.javaClass.simpleName}: ${e.message}"
+                onFailure(SendFailure.OTHER)
+                break
+            }
             val code = try {
-                poster.post(target, f.readBytes())
+                poster.post(target, body)
             } catch (e: IOException) {
                 error = "${e.javaClass.simpleName}: ${e.message}"
+                onFailure(SendFailure.of(e))
                 break
+            } catch (e: RuntimeException) {
+                // For example a header that Java does not take.
+                onFailure(SendFailure.OTHER)
+                throw e
             }
             when {
                 code in 200..299 -> {
                     queue.remove(f)
                     sent++
+                    onSent()
                     onFileDone()
                 }
                 // The receiver says the body itself is bad and will never take it: drop it, or
@@ -79,10 +134,12 @@ class QueueSender(
                     queue.reject(f)
                     dropped++
                     error = "HTTP $code, file dropped"
+                    onFailure(SendFailure.of(code))
                     onFileDone()
                 }
                 else -> {
                     error = "HTTP $code"
+                    onFailure(SendFailure.of(code))
                     break
                 }
             }

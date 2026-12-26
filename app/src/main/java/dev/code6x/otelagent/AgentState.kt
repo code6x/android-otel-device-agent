@@ -13,6 +13,9 @@ object AgentState {
     /** Start of this process (wall clock). */
     val processStartMs: Long = System.currentTimeMillis()
 
+    /** Counted for the whole process, so a restart of the service does not set it back to 0. */
+    val errors = AgentErrors(processStartMs)
+
     @Volatile var lastReadingMs = 0L
     @Volatile var lastExportMs = 0L
 
