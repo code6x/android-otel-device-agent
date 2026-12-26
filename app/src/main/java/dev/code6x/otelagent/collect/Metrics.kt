@@ -70,6 +70,12 @@ object Metrics {
     val LOCATION_SPEED = MetricDef("device.location.speed", "m/s", "Speed at the time of the position")
     val LOCATION_BEARING = MetricDef("device.location.bearing", "deg", "Direction of the movement, 0 to 360, 0 is north")
 
+    // environment
+    val ENVIRONMENT_ILLUMINANCE = MetricDef("device.environment.illuminance", "lx", "Light at the front of the phone")
+    val ENVIRONMENT_PRESSURE = MetricDef("device.environment.pressure", "hPa", "Air pressure at the place of the phone (not at sea level)")
+    val ENVIRONMENT_TEMPERATURE = MetricDef("device.environment.temperature", "Cel", "Temperature of the air around the phone")
+    val ENVIRONMENT_HUMIDITY = MetricDef("device.environment.humidity", "1", "Relative humidity of the air, 0 to 1")
+
     // shell collectors (off by default)
     val APP_RUNNING = MetricDef("device.app.running", "1", "1 when the app (package) has a running process")
     val BOOT_REASON = MetricDef("device.boot.reason", "1", "Always 1; the attributes hold the boot and last shutdown reason")
@@ -109,6 +115,7 @@ object Metrics {
         MEMORY_LIMIT, MEMORY_USAGE, MEMORY_LOW, FS_LIMIT, FS_USAGE,
         THERMAL_STATUS, THERMAL_HEADROOM,
         LOCATION_LATITUDE, LOCATION_LONGITUDE, LOCATION_TIME, LOCATION_ACCURACY, LOCATION_ALTITUDE, LOCATION_SPEED, LOCATION_BEARING,
+        ENVIRONMENT_ILLUMINANCE, ENVIRONMENT_PRESSURE, ENVIRONMENT_TEMPERATURE, ENVIRONMENT_HUMIDITY,
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE, APP_EXITS,
         APP_CPU_TIME, APP_MEMORY_USAGE, APP_BATTERY_USAGE,
         STORAGE_LIFE_USED, STORAGE_RESERVE, THERMAL_ZONE_TEMPERATURE, CHARGER_VOLTAGE, CHARGER_CURRENT,
