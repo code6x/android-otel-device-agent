@@ -405,13 +405,18 @@ class AgentService : Service() {
         try {
             val cfg = loaded.config
             val r = metricSender.drain(target(cfg.exporter.endpoint))
-            if (r.sent > 0 || r.dropped > 0 || r.error != null) {
+            if (!r.idle) {
                 AgentState.lastExportMs = System.currentTimeMillis()
-                AgentState.lastExportResult = if (r.error == null) "ok, sent ${r.sent}" else "sent ${r.sent}, then: ${r.error}"
+                AgentState.lastExportResult = r.text()
                 Log.i(TAG, "send: ${AgentState.lastExportResult}, ${r.left} files wait")
             }
             if (cfg.exporter.logsEndpoint.isNotEmpty()) {
-                logSender.drain(target(cfg.exporter.logsEndpoint))
+                val l = logSender.drain(target(cfg.exporter.logsEndpoint))
+                if (!l.idle) {
+                    AgentState.lastLogExportMs = System.currentTimeMillis()
+                    AgentState.lastLogExportResult = l.text()
+                    Log.i(TAG, "send logs: ${AgentState.lastLogExportResult}, ${l.left} files wait")
+                }
             }
             AgentState.queueFiles = metricQueue.files().size
             AgentState.queueBytes = metricQueue.sizeBytes()

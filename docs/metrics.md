@@ -212,7 +212,7 @@ collector is due).
 | `device.agent.shizuku` | gauge | `1` | `shizuku.state`: `ready`, `not_running`, `no_permission`, `too_old` | Shizuku API (`Shizuku.pingBinder()`, `Shizuku.isPreV11()`, Shizuku permission check). Sent only when a Shizuku collector is on. Not in v0.1.0 | | 1 for the current Shizuku state, 0 for the others |
 | `device.agent.start_time` | gauge | `s` | none | Start time of the app process (the app's own clock) | | Start time of the app process, Unix seconds. A new value means a new process |
 | `device.agent.queue.size` | gauge | `By` | none | Size of the disk queue for metrics (the app's own queue) | | Bytes waiting in the metrics queue (log records are not counted) |
-| `device.agent.queue.dropped` | gauge | `{file}` | none | Counter of the app's two disk queues (metrics and logs) | | Queue files dropped by the size cap or max age since the process started, both queues together |
+| `device.agent.queue.dropped` | gauge | `{file}` | none | Counter of the app's two disk queues (metrics and logs) | | Queue files dropped since the process started, both queues together: by the size cap, by max age, or (not in v0.1.0) because the receiver refused them (HTTP 400, 413 or 422) |
 | `device.agent.wake` | gauge | `1` | none | `wake_policy` from the config, and `BatteryManager.EXTRA_PLUGGED` for `when_charging` | | 1 when the timer wakes the CPU for readings |
 
 ## Log records

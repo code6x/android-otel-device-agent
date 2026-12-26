@@ -14,7 +14,7 @@ class FileQueue(
     @Volatile var maxAgeMs: Long,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    /** Files dropped by the cap or the age limit since this object was made. */
+    /** Files dropped by the cap, by the age limit or by [reject] since this object was made. */
     @Volatile var dropped: Long = 0
         private set
 
@@ -77,6 +77,12 @@ class FileQueue(
     @Synchronized
     fun remove(f: File) {
         f.delete()
+    }
+
+    /** Removes a file that the receiver will never take, and counts it as dropped. */
+    @Synchronized
+    fun reject(f: File) {
+        if (f.delete()) dropped++
     }
 
     companion object {

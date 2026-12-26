@@ -15,6 +15,10 @@ object AgentState {
     @Volatile var lastReadingMs = 0L
     @Volatile var lastExportMs = 0L
     @Volatile var lastExportResult = ""
+
+    /** The same for log records; 0 and empty when no log record was sent yet. */
+    @Volatile var lastLogExportMs = 0L
+    @Volatile var lastLogExportResult = ""
     @Volatile var timerMode = ""
     @Volatile var queueBytes = 0L
     @Volatile var queueFiles = 0
