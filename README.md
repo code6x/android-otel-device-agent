@@ -16,6 +16,8 @@ Where to send, what to send and how often are settings, not code.
 - One foreground service with a timer reads the collectors (default every 60 s).
 - Each reading goes to a **disk queue** first (one OTLP request body per file).
   A sender posts the files in order and deletes a file only after a 2xx answer.
+  Files that wait go out together, up to 128 KB in one request, and fewer when
+  the network is slow.
   The queue lives through network cuts and app restarts.
 - Settings come from built-in defaults and a **local config file** (JSON).
   Managed configurations and OpAMP use the same JSON shape
