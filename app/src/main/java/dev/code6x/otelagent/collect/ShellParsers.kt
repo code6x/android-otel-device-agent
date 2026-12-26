@@ -1,11 +1,18 @@
 package dev.code6x.otelagent.collect
 
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
 /** Pure parsers for the text that shell commands print. Tested with real emulator output. */
 object ShellParsers {
+    /** Throws when [line] says that `dumpsys` stopped before the end. Its exit code is 0 also then. */
+    fun checkNotCut(line: String) {
+        val cut = line.startsWith("*** SERVICE") && "DUMP TIMEOUT" in line || line.startsWith("Exception occurred while dumping")
+        if (cut) throw IOException("the output is cut")
+    }
+
     /** Process names from `ps -A -o NAME` (the header line is skipped). */
     fun processNames(ps: String): Set<String> =
         ps.lineSequence().drop(1).map { it.trim() }.filter { it.isNotEmpty() }.toSet()

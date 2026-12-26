@@ -88,11 +88,16 @@ class RootShellTest {
         assertEquals(
             listOf(
                 "ps -A -o NAME", "ps -A -o PID,TIME+,RSS,NAME", "getprop sys.boot.reason", "getprop sys.boot.reason.last",
-                "dumpsys -t 25 batterystats --history", "dumpsys thermalservice",
+                "dumpsys -t 25 batterystats --history", "dumpsys -t 25 batterystats -c android",
+                "dumpsys thermalservice",
                 "dumpsys activity exit-info",
             ),
             ShellCommand.entries.map { it.args.joinToString(" ") },
         )
+        // dumpsys ends by itself (-t, in seconds) before the app stops waiting for it.
+        for (c in ShellCommand.entries.filter { "-t" in it.args }) {
+            assertTrue(c.name, c.args[c.args.indexOf("-t") + 1].toLong() * 1000 < c.timeoutMs)
+        }
         // Nothing that a shell reads in a special way.
         for (arg in ShellCommand.entries.flatMap { it.args }) assertTrue(arg, Regex("[A-Za-z0-9.,+-]+").matches(arg))
     }

@@ -172,7 +172,7 @@ class AppExitsCollector(
             for (raw in lines) {
                 val line = raw.trim()
                 if (line.startsWith(HEADER)) header = true
-                if (line.startsWith("*** SERVICE") && "DUMP TIMEOUT" in line) throw IOException("the output is cut")
+                ShellParsers.checkNotCut(line)
                 if (line.startsWith("ApplicationExitInfo #")) fields.clear()
                 if (LINES.none { line.startsWith(it) }) continue
                 for (m in FIELD.findAll(line.substringBefore(" description="))) {
