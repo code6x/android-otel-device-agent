@@ -116,6 +116,9 @@ Wi-Fi. Android handles attribution on the underlying networks when a VPN is
 active. On Android 8.0 and 8.1 the cellular query needs the SIM's subscriber
 ID, which the agent does not read, so the cellular query returns nothing
 there and only Wi-Fi points are sent. Cellular needs Android 9 or later.
+Without that ID, Android (checked in the source of Android 15) also returns only
+**metered** cellular traffic: bytes on a mobile plan that Android sees as
+unmetered are not in the points.
 `device.app.network.io` uses the OpenTelemetry direction attribute and
 a custom name because `system.network.io` describes a running interface
 counter. Sum these gauge values over time for traffic totals.
@@ -195,7 +198,7 @@ One point for each sensor.
 
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
-| `device.thermal.temperature` | gauge | `Cel` | `device.thermal.sensor`: sensor name (`mName`); `device.thermal.type`: `cpu`, `gpu`, `battery`, `skin`, `usb_port`, `power_amplifier`, `bcl_voltage`, `bcl_current`, `bcl_percentage`, `npu`, `tpu`, `display`, `modem`, `soc`, `wifi`, `camera`, `flashlight`, `speaker`, `ambient`, `pogo`, or the type number if it is not known | Shell command `dumpsys thermalservice`, block "Current temperatures from HAL" (`mValue`, `mType`, `mName`) | | Temperature of each sensor |
+| `device.thermal.temperature` | gauge | `Cel` | `device.thermal.sensor`: sensor name (`mName`); `device.thermal.type`: `cpu`, `gpu`, `battery`, `skin`, `usb_port`, `power_amplifier`, `npu`, `tpu`, `display`, `modem`, `soc`, `wifi`, `camera`, `flashlight`, `speaker`, `ambient`, `pogo`, or the type number if it is not known | Shell command `dumpsys thermalservice`, block "Current temperatures from HAL" (`mValue`, `mType`, `mName`) | | Temperature of each sensor. The types 6, 7 and 8 in that block are left out: they are battery voltage, current and level, not a temperature |
 
 ### Collector `batterystats`
 

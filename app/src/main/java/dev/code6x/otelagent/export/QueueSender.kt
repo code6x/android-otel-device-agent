@@ -24,11 +24,11 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
  * and nothing is lost; the next call tries again.
  */
 class QueueSender(private val queue: FileQueue, private val poster: Poster = HttpPoster) {
-    @Synchronized
-    fun drain(target: Target?): SendResult {
+    /** One drain at a time in the process: after Stop and Start, an old send may still run on the same files. */
+    fun drain(target: Target?): SendResult = synchronized(LOCK) {
         queue.trim()
         if (target == null || target.url.isEmpty()) {
-            return SendResult(0, 0, queue.files().size, "no endpoint set")
+            return@synchronized SendResult(0, 0, queue.files().size, "no endpoint set")
         }
         var sent = 0
         var dropped = 0
@@ -59,10 +59,12 @@ class QueueSender(private val queue: FileQueue, private val poster: Poster = Htt
                 }
             }
         }
-        return SendResult(sent, dropped, queue.files().size, error)
+        SendResult(sent, dropped, queue.files().size, error)
     }
 
     companion object {
+        private val LOCK = Any()
+
         /** 400 Bad Request, 413 Content Too Large, 422: this body can never be taken. (415 is about the
          *  endpoint, not one body: every body has the same type, so it is kept.) */
         val DROP_CODES = setOf(400, 413, 422)

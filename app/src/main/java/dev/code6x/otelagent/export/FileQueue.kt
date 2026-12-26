@@ -14,7 +14,7 @@ class FileQueue(
     @Volatile var maxAgeMs: Long,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    /** Files dropped by the cap, by the age limit or by [reject] since this object was made. */
+    /** Files dropped by the cap, by the age limit, by [add] or by [reject] since this object was made. */
     @Volatile var dropped: Long = 0
         private set
 
@@ -24,8 +24,16 @@ class FileQueue(
         dir.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
     }
 
+    /**
+     * Adds a body as the newest file. A body larger than the whole cap can never be kept: it is
+     * counted as dropped (null), and the files that wait stay.
+     */
     @Synchronized
-    fun add(body: ByteArray, suffix: String = ""): File {
+    fun add(body: ByteArray, suffix: String = ""): File? {
+        if (body.size > maxBytes) {
+            dropped++
+            return null
+        }
         val now = clock()
         val prefix = String.format(java.util.Locale.ROOT, "%013d-", now)
         val lastSequence = dir.list()?.asSequence()?.filter { it.startsWith(prefix) }

@@ -34,6 +34,7 @@ import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.ConfigStore
+import dev.code6x.otelagent.config.ExporterConfig
 import dev.code6x.otelagent.config.LoadedConfig
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.OtlpEncoder
@@ -57,7 +58,8 @@ class AgentService : Service() {
     private lateinit var handler: Handler
     private lateinit var sendExecutor: ScheduledExecutorService
     private lateinit var store: ConfigStore
-    private lateinit var loaded: LoadedConfig
+    /** Changed on the tick thread, read by the send thread too. */
+    @Volatile private lateinit var loaded: LoadedConfig
     private lateinit var encoder: OtlpEncoder
     private lateinit var metricQueue: FileQueue
     private lateinit var logQueue: FileQueue
@@ -384,8 +386,9 @@ class AgentService : Service() {
         }
     }
 
-    private fun target(url: String): Target? =
-        if (url.isEmpty()) null else Target(url, loaded.config.exporter.headers, loaded.config.exporter.timeoutSeconds)
+    /** Address and headers from the same config: a reload during a send must not mix two of them. */
+    private fun target(url: String, exporter: ExporterConfig): Target? =
+        if (url.isEmpty()) null else Target(url, exporter.headers, exporter.timeoutSeconds)
 
     private fun sendNow(after: (() -> Unit)?) {
         try {
@@ -404,14 +407,14 @@ class AgentService : Service() {
     private fun drainAll() {
         try {
             val cfg = loaded.config
-            val r = metricSender.drain(target(cfg.exporter.endpoint))
+            val r = metricSender.drain(target(cfg.exporter.endpoint, cfg.exporter))
             if (!r.idle) {
                 AgentState.lastExportMs = System.currentTimeMillis()
                 AgentState.lastExportResult = r.text()
                 Log.i(TAG, "send: ${AgentState.lastExportResult}, ${r.left} files wait")
             }
             if (cfg.exporter.logsEndpoint.isNotEmpty()) {
-                val l = logSender.drain(target(cfg.exporter.logsEndpoint))
+                val l = logSender.drain(target(cfg.exporter.logsEndpoint, cfg.exporter))
                 if (!l.idle) {
                     AgentState.lastLogExportMs = System.currentTimeMillis()
                     AgentState.lastLogExportResult = l.text()

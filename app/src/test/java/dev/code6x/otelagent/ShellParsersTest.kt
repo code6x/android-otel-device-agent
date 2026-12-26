@@ -33,6 +33,10 @@ class ShellParsersTest {
             "\tTemperature{mValue=41.5, mType=0, mName=cpu0, mStatus=0}\n" +
             "\tTemperature{mValue=NaN, mType=2, mName=battery, mStatus=0}\n" +
             "\tTemperature{mValue=30.0, mType=99, mName=x, mStatus=1}\n" +
+            // Battery current limit: mV, mA and percent, not a temperature.
+            "\tTemperature{mValue=4100.0, mType=6, mName=vbat, mStatus=0}\n" +
+            "\tTemperature{mValue=900.0, mType=7, mName=ibat, mStatus=0}\n" +
+            "\tTemperature{mValue=80.0, mType=8, mName=soc, mStatus=0}\n" +
             "Current cooling devices from HAL:\n" +
             "\tTemperature{mValue=1.0, mType=0, mName=after, mStatus=0}\n"
         assertEquals(

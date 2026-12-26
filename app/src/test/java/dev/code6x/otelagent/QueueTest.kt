@@ -13,6 +13,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 class QueueTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -43,6 +46,35 @@ class QueueTest {
         assertEquals(listOf<Byte>(3, 4), q.files().map { it.readBytes()[0] })
         assertEquals(200, q.sizeBytes())
         assertEquals(3, q.dropped)
+    }
+
+    @Test fun aBodyLargerThanTheCapDropsOnlyItself() {
+        val q = queue(maxBytes = 250)
+        q.add(ByteArray(100) { 1 })
+        now += 1000
+        q.add(ByteArray(251) { 2 })
+        assertEquals(listOf<Byte>(1), q.files().map { it.readBytes()[0] })
+        assertEquals(1, q.dropped)
+    }
+
+    @Test fun twoSendersOfOneFolderDoNotSendAFileTwice() {
+        // Stop and Start during a slow send: the old and the new service have their own objects.
+        val dir = tmp.newFolder()
+        fun sender(poster: Poster) = QueueSender(FileQueue(dir, 1000, 3_600_000) { now }, poster)
+        FileQueue(dir, 1000, 3_600_000) { now }.add(byteArrayOf(1))
+        val posts = AtomicInteger()
+        val inPost = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val old = thread {
+            sender { _, _ -> posts.incrementAndGet(); inPost.countDown(); answer.await(); 200 }.drain(target)
+        }
+        inPost.await()
+        val new = thread { sender { _, _ -> posts.incrementAndGet(); 200 }.drain(target) }
+        new.join(300) // without a common lock it has sent the file by now
+        answer.countDown()
+        old.join()
+        new.join()
+        assertEquals(1, posts.get())
     }
 
     @Test fun maxAgeDropsOldFiles() {
