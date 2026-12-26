@@ -24,7 +24,8 @@ list of devices.
 ## Before you start
 
 **Each device needs a name of its own**: set `resource.device.id` in the
-[config](../README.md#config).
+[config](../README.md#config). Do not use a double quote (`"`) in it: Grafana cannot choose such
+a device.
 
 **VictoriaMetrics** needs no other setting.
 
@@ -43,8 +44,8 @@ storage:
 ```
 
 **An OpenTelemetry Collector** that writes to Prometheus with `prometheusremotewrite` needs
-`resource_to_telemetry_conversion: { enabled: true }` in that exporter. Prometheus still needs
-the `storage` part above.
+`resource_to_telemetry_conversion: { enabled: true }` in that exporter. Prometheus then needs
+`--web.enable-remote-write-receiver`, and still the `storage` part above.
 
 ## Import the dashboard
 
@@ -61,14 +62,15 @@ come on time.
 
 - Prometheus: add the file to `rule_files` in `prometheus.yml`.
 - VictoriaMetrics: start [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) with
-  `-rule=alerts-victoriametrics.yml`.
+  `-rule=alerts-victoriametrics.yml -datasource.url=http://HOST:8428`, and with the address of your
+  Alertmanager in `-notifier.url` (or `-notifier.blackhole` to only try the rules).
 
 | Alert | When | Ends |
 |---|---|---|
 | `DeviceNoData` | No reading for an hour, from a device whose readings should come on time | With a reading, or after 3 days |
 | `DeviceNoDataForADay` | No reading for a day, from a device that may sleep | With a reading, or after 3 days |
 | `DeviceBatteryLow` | The last reading says 20 % or less, and not on power | With a reading that says something else, or after a day |
-| `DeviceBatteryHot` | Above 45 °C for 5 minutes | With a cooler reading, or 20 minutes after the last one |
+| `DeviceBatteryHot` | Above 45 °C for 5 minutes, or in the last reading before a pause | With a cooler reading, or 20 minutes after the last one |
 | `DeviceStorageFull` | More than 90 % of `/data` is used | With less, or a day after the last reading |
 | `DeviceDataDropped` | The app dropped readings in the last day | After a day |
 
@@ -78,14 +80,18 @@ Why these times:
   [`wake_policy`](../README.md#wake_policy-waking-the-cpu) the app wakes the phone for its readings only
   on the charger. On battery they can come hours late. The last value of `device.agent.wake` says
   which case it is: 1 is on time, 0 can be late.
-- **An hour, not some minutes:** a phone that was just taken off the charger can fall asleep before it
-  sends the 0. In [battery save mode](../README.md#battery-save-mode) with `wake_policy` `always`, 15 minutes
-  between two readings are normal. For a device that is always on a charger you can use
-  `[10m]` in place of `[1h]`.
+- **An hour, not some minutes:** in [battery save mode](../README.md#battery-save-mode) with
+  `battery_save.wake_policy` `always`, 15 minutes between two readings are normal, and a short time
+  without a network is no problem. For a device that is always on a charger you can use `[10m]` in
+  place of `[1h]`.
+- **App 0.5.0 and older:** a phone that falls asleep right after it is taken off the charger may not send
+  the 0 before. Then `DeviceNoData` is a false alert, and ends with the next reading. Newer
+  versions send a reading at once.
 - **A low battery** looks a day back: the phone sends a reading at 20 %, and can then sleep until it is
   empty. If you changed `battery_save.level`, change the `0.2` too.
 - **After 3 days** without data a device counts as removed, and its alerts end.
-- With an `interval` of more than 20 minutes for all collectors, make `[20m]` and `[1h]` longer.
+- With longer intervals change the times too: `[20m]` must be longer than the interval of the collector
+  `battery`, and `[1h]` longer than the shortest interval you use. The same goes for `battery_save.interval`.
 - After more than a day without any reading, `DeviceDataDropped` cannot see what was dropped in that time.
 
 ## Change them

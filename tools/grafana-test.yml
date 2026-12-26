@@ -15,8 +15,8 @@ tests:
       # A restart, and a night without a network whose readings came later.
       - {series: 'device_agent_wake_ratio{device_id="restarts"}', values: '1x100 _x20 1x5000'}
       # An update of the app made a new series. The old one ends with 1, the new one sleeps.
-      - {series: 'device_agent_wake_ratio{device_id="updated",service_version="1"}', values: '1x60'}
-      - {series: 'device_agent_wake_ratio{device_id="updated",service_version="2"}', values: '_x61 0x10 _x1000 0x5000'}
+      - {series: 'device_agent_wake_ratio{device_id="updated",service_version="1"}', values: '1x62'}
+      - {series: 'device_agent_wake_ratio{device_id="updated",service_version="2"}', values: '_x63 0 _x1009 0x5000'}
     promql_expr_test:
       - {expr: &firing 'count by (alertname, device_id) (ALERTS{alertstate="firing"})', eval_time: 170m, exp_samples: []}
       - expr: *firing

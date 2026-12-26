@@ -803,7 +803,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "sum by (\"device.id\", \"network.connection.type\") (increase({\"system.network.io\", \"device.id\"=~\"$device\"}[1h]))",
+          "expr": "sum by (\"device.id\", \"network.connection.type\") (increase_prometheus({\"system.network.io\", \"device.id\"=~\"$device\"}[1h]))",
           "legendFormat": "{{device.id}} {{network.connection.type}}",
           "range": true
         }
@@ -1155,7 +1155,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "sum by (\"device.id\", \"error.type\") (increase({\"device.agent.send.failures\", \"device.id\"=~\"$device\"}[1h])) > 0",
+          "expr": "sum by (\"device.id\", \"error.type\") (increase_prometheus({\"device.agent.send.failures\", \"device.id\"=~\"$device\"}[1h])) > 0",
           "legendFormat": "{{device.id}} send: {{error.type}}",
           "range": true
         },
@@ -1165,7 +1165,7 @@
             "uid": "${datasource}"
           },
           "refId": "B",
-          "expr": "sum by (\"device.id\", \"device.agent.collector\") (increase({\"device.agent.collector.failures\", \"device.id\"=~\"$device\"}[1h])) > 0",
+          "expr": "sum by (\"device.id\", \"device.agent.collector\") (increase_prometheus({\"device.agent.collector.failures\", \"device.id\"=~\"$device\"}[1h])) > 0",
           "legendFormat": "{{device.id}} reading: {{device.agent.collector}}",
           "range": true
         },
@@ -1175,7 +1175,7 @@
             "uid": "${datasource}"
           },
           "refId": "C",
-          "expr": "sum by (\"device.id\") (increase({\"device.agent.queue.dropped\", \"device.id\"=~\"$device\"}[1h])) > 0",
+          "expr": "sum by (\"device.id\") (increase_prometheus({\"device.agent.queue.dropped\", \"device.id\"=~\"$device\"}[1h])) > 0",
           "legendFormat": "{{device.id}} dropped files",
           "range": true
         }

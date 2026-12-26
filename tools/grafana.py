@@ -64,13 +64,15 @@ class Names:
         """The value now. Battery save mode reads every 15 minutes, so look back a bit more."""
         return f"max {self.by()} (last_over_time({self.series(metric, *filters)}[{window}]))"
 
-    def last(self, metric, *filters, window):
+    def last(self, metric, *filters, window, of="max"):
         """The last value in `window`, also when an update of the app or of Android made a new series."""
-        return f"last_over_time((max {self.by()} ({self.series(metric, *filters)}))[{window}])"
+        return f"last_over_time(({of} {self.by()} ({self.series(metric, *filters)}))[{window}])"
 
     def grown(self, metric, window, *labels):
         """How much a counter grew. A restart of the app or of the phone, which sets it to 0, is no growth."""
-        return f"sum {self.by(*labels)} (increase({self.series(metric)}[{window}]))"
+        # After a gap longer than the window, increase() of VictoriaMetrics can count from 0 again.
+        increase = "increase_prometheus" if self.dots else "increase"
+        return f"sum {self.by(*labels)} ({increase}({self.series(metric)}[{window}]))"
 
 
 ON_BATTERY = ("battery.plug", "=", "none")
@@ -85,7 +87,8 @@ FULL_STORAGE = 0.9
 def rules(n):
     """(name, for, query, summary, what to do)"""
     device = '{{ index $labels "device.id" }}' if n.dots else "{{ $labels.device_id }}"
-    wake = n.last("device.agent.wake", window="3d:5m")
+    # min: after an update of the app a new series starts, and the old one can still have its 1.
+    wake = n.last("device.agent.wake", window="3d:5m", of="min")
     return [
         (
             "DeviceNoData", None,

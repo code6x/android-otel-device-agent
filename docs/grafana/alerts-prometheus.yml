@@ -4,7 +4,7 @@ groups:
     rules:
       - alert: DeviceNoData
         expr: |
-          last_over_time((max by (device_id) (device_agent_wake_ratio))[3d:5m]) == 1
+          last_over_time((min by (device_id) (device_agent_wake_ratio))[3d:5m]) == 1
           unless
           max by (device_id) (last_over_time(device_agent_wake_ratio[1h]))
         labels:
@@ -14,7 +14,7 @@ groups:
           description: 'Its readings should come on time. Look if it is on, has a network and reaches the receiver, and if the app runs. After a restart some phones wait for the first unlock.'
       - alert: DeviceNoDataForADay
         expr: |
-          last_over_time((max by (device_id) (device_agent_wake_ratio))[3d:5m]) == 0
+          last_over_time((min by (device_id) (device_agent_wake_ratio))[3d:5m]) == 0
           unless
           max by (device_id) (last_over_time(device_agent_wake_ratio[1d]))
         labels:
