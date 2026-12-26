@@ -45,7 +45,8 @@ OTLP receiver. What it does for users is in `README.md`.
 - Before you push, run what CI runs (JDK 17, Android SDK):
   `./gradlew :app:testDebugUnitTest`, `./gradlew :app:assembleDebug`,
   `./gradlew :app:lintVitalRelease`.
-- Add or change unit tests for the code you change. Test on an emulator first.
+- Add or change unit tests for the code you change. Test on an emulator first:
+  `tools/emulator-test.sh` ([how to run it](docs/update-tests.md)).
 - A new metric goes into `docs/metrics.md` (unit, type, attributes, collector,
   source). A new config key goes into the config table in `README.md`.
 - The title of a pull request starts with a type (`feat:`, `fix:`, `docs:`,

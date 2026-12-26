@@ -1,10 +1,45 @@
-# Update tests
+# Emulator and update tests
 
-Does an update keep the config, the waiting data and the running service?
+`tools/emulator-test.sh` tests on an emulator what unit tests cannot see:
 
-`tools/update-test.sh OLD.apk NEW.apk` tests this on an emulator in less
-than two minutes. The release workflow runs it for each release. The first test below was
-done by hand.
+| Test | What must be true |
+|---|---|
+| `screen` | A tap on Start starts the service, and a tap on Stop stops it |
+| `config` | A bad config is refused, the old one stays in use, the service keeps running |
+| `network` | Data waits while there is no network, and each reading arrives once after that |
+| `update` | From the newest release to the new build: no waiting data lost, the same config, the service runs again by itself |
+| `reboot` | The service runs again by itself, and readings arrive |
+
+It needs a running emulator with root, and a receiver:
+
+```bash
+docker run -d --rm -p 127.0.0.1:8428:8428 victoriametrics/victoria-metrics:v1.156.0
+gh release download -R code6x/android-otel-device-agent -p '*.apk' -O old.apk --clobber
+./gradlew :app:assembleRelease -PversionName=99.0.0   # Android refuses an update to a lower version
+APK=app/build/outputs/apk/release/app-release-unsigned.apk
+tools/emulator-test.sh old.apk $APK   # all tests, about three minutes
+tools/emulator-test.sh $APK reboot    # one test; only `update` needs the old APK
+```
+
+**It removes the app and its data from the emulator.** With more than one
+device on adb, set `ANDROID_SERIAL`. The release key is only in the release
+workflow, so the script signs both APKs again with a throw-away key. When a
+test fails, the logs and a picture of the screen are in `build/emulator-test/`.
+Exit code 1: a test failed. Exit code 3: no result, because the emulator or the
+receiver is not there, or ended during a test; this says nothing about the app.
+
+CI runs it (Android 15) on `main` and on each pull request that changes the
+app, its build or these scripts. By hand, on any branch:
+`gh workflow run emulator.yml --ref BRANCH` (another Android: `-f api=LEVEL`).
+
+Not tested: a real phone (its battery rules, sleep, a vendor's own Android),
+other Android versions, `https`, log records, OpAMP, managed configurations,
+Shizuku, battery save mode, a slow or broken receiver, and a network that goes
+off in the middle of a send.
+
+The release workflow runs only the update test, with the real signed APKs:
+`tools/update-test.sh OLD.apk NEW.apk`. The first update test, below, was done
+by hand.
 
 ## v0.1.0 to v0.2.0, 2026-12-26
 
