@@ -535,6 +535,10 @@ each reading, and a short wake lock until the reading is sent. Without the
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock.
 
+With any `wake_policy`, Android may also wake the phone for a moment about
+every 15 minutes, for the check that
+[restarts the service](#what-restarts-the-service).
+
 On battery, Android's Doze mode allows such alarms only about once in 9
 minutes, unless the app is on the battery optimisation allow-list (setup
 checklist).
@@ -572,13 +576,18 @@ itself:
 On Android 12 and newer, the check can start the service only when
 **battery optimisation is off** for this app (setup checklist). Else Android
 refuses the start: the app screen and logcat say so, and the app tries again
-at the next check.
+at the next check. When the battery use of the app is set to **Restricted**,
+Android does not run the check at all.
 
 These do not restart it:
 
 - **Stop** in the app: the service stays stopped until you press **Start**.
 - **Force stop** in the Android settings: Android then runs nothing of this
   app, also after a reboot, until you open it. Open the app and press **Start**.
+
+**Stop** in Android's own list of active apps (Android 13+) does not last: the
+check starts the service again. To keep it stopped, open the app and press
+**Stop**. If the button says **Start**, press it first, and then **Stop**.
 
 ## Build and test
 
