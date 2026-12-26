@@ -4,7 +4,7 @@ A release is a signed APK on GitHub Releases, made by the `Release` workflow
 (`.github/workflows/release.yml`) when a tag `vX.Y.Z` is pushed:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 Before you push the tag, update the docs in a pull request: in `README.md` and

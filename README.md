@@ -288,8 +288,8 @@ default. Example (all keys):
 | `collectors.app_network.enabled` | `false` | Collect per-app network usage after Usage access is granted |
 | `collectors.app_network.backfill_start` | empty | First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
 | `collectors.battery.current_unit` | `auto` | Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
-| `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first |
-| `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped |
+| `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first. Allowed: 65536 to 1073741824 |
+| `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped. Allowed: 60 to 7776000 |
 | `wake_policy` | `when_charging` | `never`, `when_charging` or `always`; see below |
 | `opamp.enabled` | `true` | `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
 | `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
@@ -565,7 +565,6 @@ emulator ([Managed configurations](#managed-configurations)); it is not
 released. Test records: [`docs/mvp-tests.md`](docs/mvp-tests.md),
 [`docs/remote-config-tests.md`](docs/remote-config-tests.md),
 [`docs/update-tests.md`](docs/update-tests.md). Releases: [`docs/release.md`](docs/release.md).
-Test results of the MVP: [`docs/mvp-tests.md`](docs/mvp-tests.md).
 
 ## How this project is made
 
