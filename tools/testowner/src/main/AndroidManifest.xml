@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Test owner">
+    <!-- testOnly: lets `adb shell dpm remove-active-admin` remove the device owner. -->
+    <application
+        android:label="Test owner"
+        android:testOnly="true">
         <receiver
             android:name=".Admin"
             android:exported="true"

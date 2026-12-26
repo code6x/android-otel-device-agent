@@ -427,7 +427,7 @@ accounts.
 ```bash
 ./gradlew :app:assembleDebug :testowner:assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
-adb install tools/testowner/build/outputs/apk/debug/testowner-debug.apk
+adb install -t tools/testowner/build/outputs/apk/debug/testowner-debug.apk
 adb shell dpm set-device-owner dev.code6x.testowner/.Admin
 # Start the agent (app or SET_CONFIG broadcast), then set the managed configurations:
 adb shell am broadcast -a dev.code6x.testowner.SET -n dev.code6x.testowner/.SetRestrictions \
@@ -438,7 +438,8 @@ Each `SET` replaces all managed configurations; a key not given is removed.
 logcat then shows `managed configurations changed` and
 `config: ... wake_policy=always ...`, and the readings come every 30 s. The app
 screen shows these values with `[managed]`. To remove the test owner:
-`adb shell dpm remove-active-admin dev.code6x.testowner/.Admin`.
+`adb shell dpm remove-active-admin dev.code6x.testowner/.Admin`. Then you can
+uninstall it: `adb uninstall dev.code6x.testowner`.
 
 ### OpAMP
 
