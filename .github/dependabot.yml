@@ -20,11 +20,12 @@ updates:
       build:
         patterns: ["com.android.*", "org.jetbrains.kotlin*", "gradle-wrapper"]
         update-types: [minor, patch]
-    # What is held is updated by hand (docs/release.md). For OkHttp and the OpenTelemetry libraries
-    # there is no pull request for a security problem either, only an alert.
+    # What is held is updated by hand (docs/release.md). A security problem in OkHttp or in the
+    # OpenTelemetry libraries gives only an alert, no pull request. Only the OpAMP client and the BOM
+    # can get one: test it on an emulator before the merge.
     ignore:
-      # A major version of these two needs changes in the build files. Without this, Dependabot offers
-      # only the major version, not the smaller update.
+      # A major version of the Android plugin needs changes in the build files, and Gradle goes with
+      # it. Without this, Dependabot offers only the major version, not the smaller update.
       - dependency-name: "com.android.application"
         update-types: ["version-update:semver-major"]
       - dependency-name: "gradle-wrapper"
