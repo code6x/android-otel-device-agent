@@ -83,6 +83,14 @@ class OtlpEncoderTest {
         assertTrue(metrics[1].hasGauge())
     }
 
+    @Test fun aCounterDoesNotStartAfterItsPoint() {
+        val readings = listOf(Reading(Metrics.NETWORK_IO, 0.0, startMs = 1_700_000_000_244))
+        val req = ExportMetricsServiceRequest.parseFrom(encoder.metrics(readings, 1_700_000_000_123))
+        val point = req.getResourceMetrics(0).getScopeMetrics(0).getMetrics(0).sum.getDataPoints(0)
+        assertEquals(1_700_000_000_123_000_000, point.startTimeUnixNano)
+        assertEquals(1_700_000_000_123_000_000, point.timeUnixNano)
+    }
+
     @Test fun bootLogRecord() {
         val req = ExportLogsServiceRequest.parseFrom(encoder.log("device.boot", "device boot", mapOf("device.boot.count" to "3"), 5000, 6000))
         val rec = req.getResourceLogs(0).getScopeLogs(0).getLogRecords(0)

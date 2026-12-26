@@ -284,6 +284,8 @@ all the time, or needs more and more memory.
 - Memory: a part of the RAM is shared between apps, and it counts for each
   process that uses it. So use this number to see if an app grows, not to add
   apps together. Memory that Android moved out of the RAM (swap) is not in it.
+  On a phone with memory pages of 16 KB, `ps` shows only a quarter of the real
+  value (most phones have 4 KB).
 
 ### Collector `batterystats`
 

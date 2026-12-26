@@ -527,8 +527,8 @@ full charge. Then the record says there is no history for that time.
 These are all the commands. Their text is fixed in the app
 (`collect/Shell.kt`): nothing from a config gets into a command. Also the
 package names in the `packages` lists do not: the app looks for them in the
-output. The commands print something about all apps; the app sends only what is
-about the packages in your lists.
+output. Some commands print something about all apps; the app sends only what
+is about the packages in your lists.
 
 ### Shizuku
 

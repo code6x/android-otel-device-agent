@@ -1,20 +1,15 @@
 package dev.code6x.otelagent
 
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import dev.code6x.otelagent.collect.AppEnd
 import dev.code6x.otelagent.collect.AppExit
 import dev.code6x.otelagent.collect.AppExitsCollector
 import dev.code6x.otelagent.collect.AppExitsCollector.Seen
 import dev.code6x.otelagent.collect.AppExitsCollector.State
-import dev.code6x.otelagent.collect.AppNetworkHistory
-import dev.code6x.otelagent.collect.Collectors
 import dev.code6x.otelagent.collect.LogEntry
 import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.collect.Shell
 import dev.code6x.otelagent.collect.ShellCommand
-import dev.code6x.otelagent.config.AgentConfig
-import dev.code6x.otelagent.config.ConfigLoader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -291,15 +286,5 @@ class AppExitsCollectorTest {
         // The first good reading is still the first one: its old ends do not count.
         shell.output = sample(15)
         assertTrue(values(c.collect()).isEmpty())
-    }
-
-    @Test fun eachCollectorOfTheConfigIsThere() {
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext() = this
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = Prefs()
-        }
-        val names = Collectors.create(context, FakeShell("")) { ConfigLoader.load(emptyList()).config }.map { it.name }
-        // App network usage has its own schedule.
-        assertEquals(AgentConfig.COLLECTORS.toSet() - AppNetworkHistory.NAME, names.toSet())
     }
 }

@@ -6,8 +6,10 @@ import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.collect.Shell
 import dev.code6x.otelagent.collect.ShellCommand
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 /** The samples are real output of emulators with Android 11 and 15 (2026-12-26). */
 class AppUsageCollectorTest {
@@ -28,7 +30,7 @@ class AppUsageCollectorTest {
 
     /** A reading with these lines of `ps`: "PID TIME RSS NAME". */
     private fun read(vararg lines: String): List<Reading> {
-        shell.output = (listOf("  PID     TIME+    RSS NAME") + lines).joinToString("\n")
+        shell.output = (listOf("  PID     TIME+    RSS NAME", "    1   0:22.85   7928 init") + lines).joinToString("\n")
         return collector.collect()
     }
 
@@ -49,7 +51,8 @@ class AppUsageCollectorTest {
     @Test fun times() {
         val lines = sequenceOf(
             "  PID     TIME+    RSS NAME",
-            "    1   0:00.00      0 com.example.a",
+            "    1   0:22.85   7928 init",
+            "    2   0:00.00      0 com.example.a",
             " 4785  10:11.13 369356 com.example.a:web",
             " 4786 1234:05.99 1 com.example.a",
             "32621 123456:07 196848 com.example.a   ",
@@ -59,7 +62,7 @@ class AppUsageCollectorTest {
         )
         assertEquals(
             listOf(
-                ProcessUsage(1, a, 0, 0),
+                ProcessUsage(2, a, 0, 0),
                 ProcessUsage(4785, "$a:web", 611_130, 369356),
                 ProcessUsage(4786, a, (1234 * 60 + 5) * 1000L + 990, 1),
                 ProcessUsage(32621, a, (123456 * 60 + 7) * 1000L, 196848),
@@ -120,6 +123,23 @@ class AppUsageCollectorTest {
         assertEquals(0.0, back.cpu(a).value, 0.0)
         assertEquals(3_000L, back.cpu(a).startMs)
         assertEquals(2.0, back.cpu(b).value, 1e-9)
+    }
+
+    @Test fun aNameThatStartsTheSameIsAnotherApp() {
+        list = listOf(a, "${a}b")
+        read("10 5:00.00 100 $a", "11 6:00.00 200 ${a}b")
+        val r = read("10 5:01.00 100 $a", "11 6:09.00 200 ${a}b")
+        assertEquals(1.0, r.cpu(a).value, 1e-9)
+        assertEquals(9.0, r.cpu("${a}b").value, 1e-9)
+    }
+
+    @Test fun aListThatIsNotCompleteChangesNothing() {
+        read("10 600:00.00 100 $a")
+        for (text in listOf("", "  PID     TIME+    RSS NAME\n  11   0:01.00     10 $b")) {
+            shell.output = text
+            assertThrows(IOException::class.java) { collector.collect() }
+        }
+        assertEquals(3.0, read("10 600:03.00 100 $a").cpu().value, 1e-9)
     }
 
     @Test fun withoutPackagesNothingRuns() {

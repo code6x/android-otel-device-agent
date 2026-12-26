@@ -1,5 +1,7 @@
 package dev.code6x.otelagent.collect
 
+import java.io.IOException
+
 /** One line of `ps`: [cpuMs] is the CPU time since the process started, [rssKb] its RAM. */
 data class ProcessUsage(val pid: Int, val name: String, val cpuMs: Long, val rssKb: Long)
 
@@ -61,12 +63,21 @@ class AppUsageCollector(
         // "29684 610:47.75 378520 com.example.a": the minutes have no limit; a very long time has no fraction.
         private val LINE = Regex("""^\s*(\d+)\s+(\d+):(\d\d)(?:\.(\d\d))?\s+(\d+)\s+(\S+)\s*$""")
 
-        /** The processes of [packages]. */
-        fun parse(lines: Sequence<String>, packages: Set<String>): List<ProcessUsage> = lines.mapNotNull { line ->
-            val (pid, min, s, cs, rss, name) = LINE.find(line)?.destructured ?: return@mapNotNull null
-            if (packageOf(name) !in packages) return@mapNotNull null
-            val cpuMs = (min.toLong() * 60 + s.toLong()) * 1000 + (cs.toLongOrNull() ?: 0) * 10
-            ProcessUsage(pid.toInt(), name, cpuMs, rss.toLong())
-        }.toList()
+        /**
+         * The processes of [packages]. Throws when process 1 is not there: then `ps` did not see all, and
+         * at the next reading a process that was missing would count again from its start.
+         */
+        fun parse(lines: Sequence<String>, packages: Set<String>): List<ProcessUsage> {
+            var complete = false
+            val out = lines.mapNotNull { line ->
+                val (pid, min, s, cs, rss, name) = LINE.find(line)?.destructured ?: return@mapNotNull null
+                if (pid == "1") complete = true
+                if (packageOf(name) !in packages) return@mapNotNull null
+                val cpuMs = (min.toLong() * 60 + s.toLong()) * 1000 + (cs.toLongOrNull() ?: 0) * 10
+                ProcessUsage(pid.toInt(), name, cpuMs, rss.toLong())
+            }.toList()
+            if (!complete) throw IOException("the list of processes is not complete")
+            return out
+        }
     }
 }
