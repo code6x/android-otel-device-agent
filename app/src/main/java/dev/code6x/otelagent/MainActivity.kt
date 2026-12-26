@@ -106,6 +106,11 @@ class MainActivity : Activity() {
         val loaded = AgentService.currentConfig() ?: ConfigStore(this).load()
         val sb = StringBuilder()
         sb.append("Service: ").append(if (running) "running since ${time(AgentState.processStartMs)}" else "stopped").append('\n')
+        val refused = RestartJob.refusedMs(this)
+        if (!running && refused != 0L) {
+            sb.append("Android refused to start the service again (last try: ${time(refused)}). ")
+                .append("Turn battery optimisation off (setup checklist), or press Start.\n")
+        }
         sb.append("Timer: ").append(AgentState.timerMode.ifEmpty { "-" }).append('\n')
         sb.append("Endpoint: ").append(if (loaded.config.exporter.endpoint.isEmpty()) "not set (data stays in the queue)" else Endpoints.safe(loaded.config.exporter.endpoint)).append('\n')
         sb.append("OpAMP: ").append(if (!loaded.config.opamp.on) "off" else if (running) AgentState.opampStatus else "on, not running").append('\n')
