@@ -15,9 +15,16 @@ interface SendLock {
  *
  * A send that somebody wants with the CPU awake holds [lock]. A later request does not hold it again,
  * or a receiver that answers slower than the interval would keep the CPU awake for ever. Only a file
- * that leaves the queue does ([fileDone]), so a long queue goes out in one go.
+ * that left the queue quickly does ([fileDone]), so a long queue goes out in one go.
+ *
+ * [clock] gives milliseconds, and also counts while the CPU sleeps.
  */
-class SendGate(private val executor: Executor, private val lock: SendLock, private val send: () -> Unit) {
+class SendGate(
+    private val executor: Executor,
+    private val lock: SendLock,
+    private val clock: () -> Long,
+    private val send: () -> Unit,
+) {
     private var running = false
     private var waiting = false
     private var waitingAwake = false
@@ -25,6 +32,9 @@ class SendGate(private val executor: Executor, private val lock: SendLock, priva
 
     /** [lock] was taken for the send that runs. It may have ended since: it lasts a minute at most. */
     private var held = false
+
+    /** When the send that runs began with the file that is on its way now. */
+    private var fileStart = 0L
 
     @Synchronized
     fun request(awake: Boolean) {
@@ -36,10 +46,13 @@ class SendGate(private val executor: Executor, private val lock: SendLock, priva
         if (awake && !held) hold()
     }
 
-    /** The send that runs is done with one file: the next one has its own minute. */
+    /** The send that runs is done with one file. When that was quick, the next one has a minute of its own. */
     @Synchronized
     fun fileDone() {
-        if (held && !closed) hold()
+        val now = clock()
+        val quick = now - fileStart < QUICK_MS
+        fileStart = now
+        if (quick && held && !closed) hold()
     }
 
     /** No new send starts and the lock is free; a send on its way ends by itself. */
@@ -52,6 +65,7 @@ class SendGate(private val executor: Executor, private val lock: SendLock, priva
 
     private fun start(awake: Boolean) {
         running = true
+        fileStart = clock()
         if (awake) hold() else free()
         executor.execute {
             try {
@@ -80,5 +94,10 @@ class SendGate(private val executor: Executor, private val lock: SendLock, priva
     private fun free() {
         if (held) lock.release()
         held = false
+    }
+
+    companion object {
+        /** The shortest interval: a receiver that needs longer may never get to the end of the queue. */
+        const val QUICK_MS = 10_000L
     }
 }

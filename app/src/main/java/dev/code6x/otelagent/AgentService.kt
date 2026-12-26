@@ -150,7 +150,7 @@ class AgentService : Service() {
             override fun release() {
                 if (sendLock.isHeld) sendLock.release()
             }
-        }, ::drainAll)
+        }, SystemClock::elapsedRealtime, ::drainAll)
         alarmIntent = PendingIntent.getBroadcast(
             this, 0, Intent(this, TickReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

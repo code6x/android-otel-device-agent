@@ -11,12 +11,14 @@ class SendGateTest {
     private val tasks = ArrayDeque<Runnable>()
     private val calls = mutableListOf<String>()
     private var during: () -> Unit = {}
+    private var now = 1_000_000L
     private val gate = SendGate(
         { tasks += it },
         object : SendLock {
             override fun hold() { calls += "hold" }
             override fun release() { calls += "release" }
         },
+        { now },
     ) {
         calls += "send"
         during()
@@ -77,6 +79,37 @@ class SendGateTest {
         gate.request(awake = false)
         run { repeat(3) { gate.request(awake = true) } }
         assertEquals(listOf("send", "hold", "hold"), calls)
+    }
+
+    @Test fun aSendThatWaitsKeepsItsLockOnlyForItself() {
+        gate.request(awake = true)
+        run {
+            gate.request(awake = true)
+            gate.request(awake = false) // for example the network came back
+        }
+        assertEquals(listOf("hold", "send", "hold"), calls)
+        run { gate.request(awake = false) }
+        run()
+        assertEquals(listOf("hold", "send", "hold", "send", "release", "send"), calls)
+    }
+
+    @Test fun aFileThatTookLongDoesNotRenewTheLock() {
+        gate.request(awake = true)
+        run {
+            now += 30_000
+            gate.fileDone()
+            now += 9_999
+            gate.fileDone()
+            now += 10_000
+            gate.fileDone()
+        }
+        assertEquals("the second file was quick", listOf("hold", "send", "hold", "release"), calls)
+        calls.clear()
+        // The time between two sends does not count.
+        now += 600_000
+        gate.request(awake = true)
+        run { gate.fileDone() }
+        assertEquals(listOf("hold", "send", "hold", "release"), calls)
     }
 
     @Test fun eachFileOfALongQueueHasItsOwnMinute() {
