@@ -66,7 +66,7 @@ import java.util.concurrent.TimeUnit
  * - not waking: a Handler timer; it stops while the CPU sleeps, so readings may come late.
  *   No alarm and no wake lock then.
  * In battery save mode ([BatterySave]) other values are in use: see [effective]. The readings at its
- * start and end take the short wake lock in any case.
+ * start and end take the short wake lock in any case, and so does the one after a plug or unplug.
  */
 class AgentService : Service() {
     private lateinit var thread: HandlerThread
@@ -115,8 +115,13 @@ class AgentService : Service() {
                 Intent.ACTION_POWER_DISCONNECTED -> false
                 else -> null // Battery Saver went on or off.
             }
+            // On battery the phone can fall asleep at once, and the receiver would not know of the unplug for hours.
+            if (charging != null) lockForSend()
             handler.post {
-                if (charging != null) awaitCharging(charging)
+                if (charging != null) {
+                    awaitCharging(charging)
+                    plan.plugChanged(SystemClock.elapsedRealtime())
+                }
                 tick()
             }
         }
@@ -434,7 +439,7 @@ class AgentService : Service() {
         }
         // Keep the CPU awake for the send too, if this tick came by alarm.
         sends.request(awake = tickLock.isHeld)
-        schedule(plan.nextDelay(now, intervals()), wake)
+        schedule(plan.nextDelay(now, intervals()), wake || plan.plugWaits)
         if (tickLock.isHeld) tickLock.release()
     }
 
