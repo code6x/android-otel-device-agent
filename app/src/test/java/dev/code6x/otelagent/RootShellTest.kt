@@ -88,7 +88,7 @@ class RootShellTest {
         assertEquals(
             listOf(
                 "ps -A -o NAME", "ps -A -o PID,TIME+,RSS,NAME", "getprop sys.boot.reason", "getprop sys.boot.reason.last",
-                "dumpsys -t 25 batterystats --history", "dumpsys thermalservice",
+                "dumpsys -t 25 batterystats --history", "dumpsys -t 25 batterystats -c", "dumpsys thermalservice",
                 "dumpsys activity exit-info",
             ),
             ShellCommand.entries.map { it.args.joinToString(" ") },

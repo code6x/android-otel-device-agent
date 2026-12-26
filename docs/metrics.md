@@ -211,7 +211,7 @@ Default: on. Reads `PowerManager`.
 
 ## Shell collectors
 
-These six collectors run shell commands, through Shizuku or as root
+These seven collectors run shell commands, through Shizuku or as root
 (`shell.access`). They are **off by default**. Setup: see
 [Shell collectors](../README.md#shell-collectors-optional).
 If Shizuku or root is not ready, the collector sends nothing.
@@ -286,6 +286,25 @@ all the time, or needs more and more memory.
   apps together. Memory that Android moved out of the RAM (swap) is not in it.
   On a phone with memory pages of 16 KB, `ps` shows only a quarter of the real
   value (most phones have 4 KB).
+
+### Collector `app_battery`
+
+Needs `collectors.app_battery.packages`. It tells which app drains the battery.
+Default interval: 900 seconds, because the command reads all battery statistics.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.app.battery.usage` | gauge | `A.h` | `app.package`: the package name from the config | Shell command `dumpsys -t 25 batterystats -c`, lines `pwi,uid` (mAh, divided by 1,000) and `i,uid` | | Battery charge that the app used since Android last reset its statistics, most of the time at the last full charge. An estimate of Android from a power model of the phone |
+
+- Android counts only while the phone is on battery. On a phone that is always
+  on a charger the value stays almost 0.
+- It is a gauge: at a reset it falls to 0, and because Android divides the use
+  of the radio between the apps, it can also go down a little.
+- Not sent when the app is not in the statistics, for example when it did not run
+  or is not installed.
+- Some system packages share one id, and Android knows only the use of the id. So
+  each of them shows the use of all.
+- The same app in a second user or a work profile counts too.
 
 ### Collector `batterystats`
 

@@ -60,7 +60,8 @@ object ConfigLoader {
             "batterystats": {"enabled": false, "interval": 60},
             "thermal_sensors": {"enabled": false, "interval": 60},
             "app_exits": {"enabled": false, "interval": 60, "packages": ""},
-            "app_usage": {"enabled": false, "interval": 60, "packages": ""}
+            "app_usage": {"enabled": false, "interval": 60, "packages": ""},
+            "app_battery": {"enabled": false, "interval": 900, "packages": ""}
           },
           "shell": {
             "access": "shizuku"

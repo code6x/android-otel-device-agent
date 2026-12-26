@@ -32,13 +32,22 @@ class CollectorsTest {
         assertEquals(AgentConfig.COLLECTORS.toSet() - AppNetworkHistory.NAME, names.toSet())
     }
 
-    /** Not app_exits: it needs Android 11, and these tests run without Android. */
     @Test fun eachCollectorUsesItsOwnPackages() {
-        val lists = listOf("apps", "app_exits", "app_usage").joinToString { """"$it": {"packages": "com.example.$it"}""" }
+        val all = listOf("apps", "app_exits", "app_usage", "app_battery")
+        val lists = all.joinToString { """"$it": {"packages": "com.example.$it"}""" }
         val config = ConfigLoader.load(listOf(Source.LOCAL_FILE to """{"collectors": {$lists}}""")).config
-        val shell = FakeShell(mapOf(ShellCommand.PROCESSES to "NAME", ShellCommand.PROCESS_USAGE to "1 0:01.00 10 init"))
+        val battery = listOf("9,0,l,bt,0,1,1,1,1,1") + all.map { "9,0,i,uid,10001,com.example.$it" }
+        val shell = FakeShell(
+            mapOf(
+                ShellCommand.PROCESSES to "NAME",
+                ShellCommand.PROCESS_USAGE to "1 0:01.00 10 init",
+                ShellCommand.BATTERY_USAGE to battery.joinToString("\n"),
+            ),
+        )
         val collectors = Collectors.create(context, shell) { config }
-        for (name in listOf("apps", "app_usage")) {
+        for (name in all) assertEquals(listOf("com.example.$name"), config.packages(name))
+        // Not app_exits: it needs Android 11, and these tests run without Android.
+        for (name in listOf("apps", "app_usage", "app_battery")) {
             val packages = collectors.single { it.name == name }.collect().map { it.attributes["app.package"] }
             assertEquals(listOf("com.example.$name"), packages)
         }
