@@ -2,6 +2,7 @@ package dev.code6x.otelagent
 
 import android.util.Log
 import dev.code6x.otelagent.config.ConfigStore
+import dev.code6x.otelagent.config.Endpoints
 import dev.code6x.otelagent.config.Layers
 import dev.code6x.otelagent.config.RemoteResult
 import io.opentelemetry.opamp.client.OpampClient
@@ -14,6 +15,7 @@ import io.opentelemetry.opamp.client.internal.request.service.WebSocketRequestSe
 import io.opentelemetry.opamp.client.internal.response.MessageData
 import io.opentelemetry.opamp.client.internal.state.State
 import io.opentelemetry.opamp.client.request.service.RequestService
+import okhttp3.OkHttpClient
 import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import opamp.proto.AgentConfigFile
@@ -41,7 +43,7 @@ class OpampAgent(
     private var client: OpampClient? = null
 
     /** Hash (hex) of the last config offer we handled, so each offer is handled once. */
-    @Volatile private var lastSeen = store.opampHash()
+    @Volatile private var lastSeen = store.opampHash(endpoint)
 
     private val effective = object : State.EffectiveConfig() {
         override fun get(): EffectiveConfig = EffectiveConfig.Builder()
@@ -52,10 +54,12 @@ class OpampAgent(
 
     fun start() {
         val delay = PeriodicDelay.ofFixedDuration(Duration.ofSeconds(30))
+        // No redirects: the config is kept for this endpoint, so it must come from this server.
+        val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
         val service: RequestService = if (endpoint.startsWith("ws")) {
-            WebSocketRequestService.create(OkHttpWebSocket.create(endpoint), delay)
+            WebSocketRequestService.create(OkHttpWebSocket.create(endpoint, http), delay)
         } else {
-            HttpRequestService.create(OkHttpSender.create(endpoint), delay, delay)
+            HttpRequestService.create(OkHttpSender.create(endpoint, http), delay, delay)
         }
         val c = OpampClient.builder()
             .setRequestService(service)
@@ -69,7 +73,7 @@ class OpampAgent(
             .enableHealthReporting(health())
             .build(Callbacks())
         client = c
-        val hash = store.opampHash()
+        val hash = store.opampHash(endpoint)
         if (hash.isNotEmpty()) {
             // After a restart: report the config that is still in effect.
             c.setRemoteConfigStatus(status(hash.decodeHex(), RemoteConfigStatuses.RemoteConfigStatuses_APPLIED, ""))
@@ -78,7 +82,15 @@ class OpampAgent(
         Log.i(TAG, "OpAMP client started, last config hash ${hash.ifEmpty { "none" }}")
     }
 
+    /** After [stop], a last answer of this server can still come. The next client may already run. */
+    @Volatile private var stopped = false
+    private val saveLock = Any()
+
+    /** The last offer was refused; after a change of the other layers it may work. */
+    @Volatile private var lastRefused = false
+
     fun stop() {
+        synchronized(saveLock) { stopped = true }
         try {
             client?.close()
         } catch (e: Exception) {
@@ -88,12 +100,12 @@ class OpampAgent(
         Log.i(TAG, "OpAMP client stopped")
     }
 
-    /** The last offer was refused; after a change of the other layers it may work. */
-    @Volatile private var lastRefused = false
-
-    /** The config in use changed: report it, and check a refused offer again with the next message. */
+    /**
+     * The config in use changed: report it. An offer that is not in use (refused before, or the
+     * saved one that the other layers refuse now) is checked again with the next message.
+     */
     fun configChanged() {
-        if (lastRefused) lastSeen = ""
+        lastSeen = if (lastRefused) "" else store.opampHash(endpoint)
         effective.notifyUpdate()
     }
 
@@ -121,20 +133,24 @@ class OpampAgent(
 
     private inner class Callbacks : OpampClient.Callbacks {
         override fun onConnect(client: OpampClient) {
+            if (stopped) return
             AgentState.opampStatus = "connected"
             Log.i(TAG, "OpAMP connected")
         }
 
         override fun onConnectFailed(client: OpampClient, throwable: Throwable?) {
-            AgentState.opampStatus = "connect failed: ${throwable?.javaClass?.simpleName}: ${throwable?.message}"
+            if (stopped) return
+            AgentState.opampStatus = "connect failed: ${throwable?.javaClass?.simpleName}: ${Endpoints.safeText("${throwable?.message}")}"
             Log.w(TAG, "OpAMP ${AgentState.opampStatus}")
         }
 
         override fun onErrorResponse(client: OpampClient, error: ServerErrorResponse) {
-            Log.w(TAG, "OpAMP server error: ${error.error_message}")
+            // Not its text: the server may repeat our URL or a header in it.
+            Log.w(TAG, "OpAMP server error: ${error.type}")
         }
 
         override fun onMessage(client: OpampClient, data: MessageData) {
+            if (stopped) return
             val remote = data.remoteConfig ?: return
             val hash = remote.config_hash.hex()
             // The server offers the same config again on each poll: handle each hash once.
@@ -151,7 +167,10 @@ class OpampAgent(
             when (result) {
                 is RemoteResult.Applied -> {
                     try {
-                        store.saveOpamp(body!!, hash)
+                        synchronized(saveLock) {
+                            if (stopped) return
+                            store.saveOpamp(endpoint, body!!, hash)
+                        }
                     } catch (e: Exception) {
                         lastSeen = "" // try again with the next offer
                         client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, "not saved: ${e.message}"))

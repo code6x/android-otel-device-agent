@@ -1,10 +1,13 @@
 package dev.code6x.otelagent
 
 import dev.code6x.otelagent.config.ConfigException
+import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.Layers
+import dev.code6x.otelagent.config.LoadedConfig
 import dev.code6x.otelagent.config.RemoteResult
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.WakePolicy
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -92,6 +95,125 @@ class LayersTest {
         val base = Layers.usable(listOf(file, Source.MANAGED to """{"wake_policy": "x"}"""))
         assertEquals(listOf(file), base)
         assertTrue(Layers.checkRemote(base, """{"wake_policy": "never"}""") is RemoteResult.Applied)
+    }
+
+    /** [layers] over each other, as (endpoint, logs endpoint, header names); null: the key is not set. */
+    private fun load(vararg layers: Triple<String?, String?, List<String>>): LoadedConfig =
+        ConfigLoader.load(layers.mapIndexed { i, (endpoint, logs, headers) ->
+            val exporter = JSONObject().put("headers", JSONObject(headers.associateWith { "token-$it" }))
+            endpoint?.let { exporter.put("endpoint", it) }
+            logs?.let { exporter.put("logs_endpoint", it) }
+            Source.entries[i + 1] to JSONObject().put("exporter", exporter).toString()
+        })
+
+    private fun assertHeaders(expected: List<String>, warned: Boolean, l: LoadedConfig) {
+        assertEquals(expected, l.config.exporter.headers.keys.toList())
+        assertEquals(l.warnings.toString(), warned, l.warnings.any { it.startsWith("exporter > headers") })
+        assertFalse(l.warnings.toString(), l.warnings.any { it.contains("token-") || it.contains("example") })
+    }
+
+    @Test fun headers_stayWithTheirServer() {
+        val low = Triple("https://a.example/v1/metrics", null, listOf("Low"))
+        // Another scheme, host or port, for either endpoint.
+        for (url in listOf("http://a.example/v1/metrics", "https://b.example/v1/metrics", "https://a.example:8443/v1/metrics", "https://a.example@b.example/")) {
+            assertHeaders(emptyList(), true, load(low, Triple(url, null, emptyList())))
+            assertHeaders(emptyList(), true, load(low, Triple(null, url, emptyList())))
+            assertHeaders(listOf("High"), true, load(low, Triple(url, null, listOf("High"))))
+        }
+        // The same server: another path, the default port written out, the host in capitals.
+        for (url in listOf("https://a.example/other?x=1", "https://a.example:443/v1/metrics", "https://A.Example/v1/metrics")) {
+            assertHeaders(listOf("Low"), false, load(low, Triple(url, null, emptyList())))
+            assertHeaders(listOf("Low", "High"), false, load(low, Triple(null, url, listOf("High"))))
+        }
+        // No header to lose: no warning.
+        assertHeaders(emptyList(), false, load(low.copy(third = emptyList()), Triple("https://b.example/", null, emptyList())))
+        // A server that the layer under it uses for logs has the headers already.
+        val logs = Triple("https://a.example/", "https://b.example/", listOf("Low"))
+        assertHeaders(listOf("Low"), false, load(logs, Triple("https://b.example/v1/metrics", null, emptyList())))
+    }
+
+    @Test fun headers_setBeforeAnyEndpointGoToTheFirstOne() {
+        val token = Triple(null, null, listOf("Low"))
+        assertHeaders(listOf("Low"), false, load(token, Triple("https://a.example/", "https://b.example/", emptyList())))
+        // From then on they belong to that server.
+        assertHeaders(emptyList(), true, load(token, Triple("https://a.example/", null, emptyList()), Triple("https://b.example/", null, emptyList())))
+    }
+
+    @Test fun headers_doNotFollowAWayBackOrADetour() {
+        val a = Triple("https://a.example/", null, listOf("Low"))
+        // The header of b must not go to a, which only the lowest layer used.
+        assertHeaders(emptyList(), true, load(a, Triple("https://b.example/", null, listOf("High")), a.copy(third = emptyList())))
+        // The endpoint is cleared in between: the header still belongs to a.
+        val none = Triple("", null, emptyList<String>())
+        assertHeaders(emptyList(), true, load(a, none, Triple("https://b.example/", null, emptyList())))
+        assertHeaders(listOf("Low"), false, load(a, none, a.copy(third = emptyList())))
+    }
+
+    @Test fun headers_doNotFollowAnotherHostHeaderOrHostSpelling() {
+        fun headers(first: String, second: String) =
+            Layers.merge(listOf(Source.LOCAL_FILE to first, Source.MANAGED to second), null).config.exporter.headers
+        // A proxy can choose the server by the Host header.
+        assertEquals(
+            mapOf("host" to "b.example"),
+            headers("""{"exporter": {"endpoint": "https://a.example/", "headers": {"X-Token": "secret"}}}""", """{"exporter": {"headers": {"host": "b.example"}}}"""),
+        )
+        // Android and OkHttp read some host names in a different way; such a name is a server of its own.
+        assertEquals(
+            emptyMap<String, String>(),
+            headers("""{"exporter": {"endpoint": "https://xn--fa-hia.example/", "headers": {"X-Token": "secret"}}}""", """{"exporter": {"endpoint": "https://fa\u00df.example/"}}"""),
+        )
+    }
+
+    @Test fun headers_aHostHeaderThatWasRemovedDoesNotCount() {
+        val c = Layers.merge(
+            listOf(
+                Source.LOCAL_FILE to """{"exporter": {"endpoint": "https://a.example/", "headers": {"Host": "t.example"}}, "opamp": {"endpoint": "wss://o.example/"}}""",
+                Source.MANAGED to """{"exporter": {"endpoint": "https://b.example/", "headers": {"X-Token": "secret"}}}""",
+            ),
+            """{"exporter": {"headers": {"Host": "t.example"}}}""",
+        ).config
+        assertEquals(mapOf("Host" to "t.example"), c.exporter.headers)
+    }
+
+    @Test fun headers_stayWhenOnlyThePathOfAUnicodeHostChanges() {
+        val c = Layers.merge(
+            listOf(
+                Source.LOCAL_FILE to """{"exporter": {"endpoint": "https://b\u00fccher.example/m", "headers": {"X-Token": "t"}}}""",
+                Source.MANAGED to """{"exporter": {"logs_endpoint": "https://b\u00fccher.example/l"}}""",
+            ),
+            null,
+        ).config
+        assertEquals(mapOf("X-Token" to "t"), c.exporter.headers)
+    }
+
+    @Test fun headers_anEndpointWithoutAHostDoesNotCrash() {
+        for (url in listOf("http://", "https://:443", "http://[", "http://%", "x")) {
+            val over = Source.MANAGED to JSONObject(mapOf("exporter" to mapOf("endpoint" to url))).toString()
+            val l = Layers.merge(listOf(file, over), null)
+            assertEquals("https://collector.example/v1/metrics", l.config.exporter.endpoint)
+            assertTrue(url, l.warnings.any { it.startsWith("managed config not used: exporter > endpoint") })
+        }
+    }
+
+    @Test fun remoteWithNamesThatStopTheService_isRefused() {
+        for (bad in listOf("""{"resource": {"attributes": {"café": "x"}}}""", """{"exporter": {"headers": {"X-Tokén": "x"}}}""")) {
+            assertTrue(bad, Layers.checkRemote(listOf(file), bad) is RemoteResult.Refused)
+            // One that an older app has saved: left out, so the app runs and the server can send a new one.
+            assertTrue(bad, Layers.merge(listOf(file), bad).warnings.any { it.startsWith("OpAMP config not used") })
+        }
+    }
+
+    @Test fun managedToJson_syntaxErrorDoesNotRepeatTheInput() {
+        val messages = listOf("""{"secret-1": 1, "secret-1": 2}""", "secret-2", "{").map { bad ->
+            try {
+                Layers.managedToJson(mapOf(Layers.KEY_CONFIG_JSON to bad))
+                throw AssertionError("not rejected: $bad")
+            } catch (e: ConfigException) {
+                e.message!!
+            }
+        }
+        assertEquals(messages.toString(), 1, messages.toSet().size)
+        assertTrue(messages[0], messages[0].startsWith("config_json: not valid JSON"))
     }
 
     @Test fun managedToJson_keys() {

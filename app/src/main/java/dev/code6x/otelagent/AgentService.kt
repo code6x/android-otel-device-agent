@@ -34,6 +34,7 @@ import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.ConfigStore
+import dev.code6x.otelagent.config.Endpoints
 import dev.code6x.otelagent.config.ExporterConfig
 import dev.code6x.otelagent.config.LoadedConfig
 import dev.code6x.otelagent.export.FileQueue
@@ -225,8 +226,8 @@ class AgentService : Service() {
             opamp = OpampAgent(want, store, instanceUid(), { ConfigLoader.effectiveJson(loaded.entries) }, { reload() })
                 .also { it.start() }
         } catch (e: Exception) {
-            AgentState.opampStatus = "could not start: ${e.message}"
-            Log.e(TAG, "OpAMP client not started", e)
+            AgentState.opampStatus = "could not start: ${e.javaClass.simpleName}: ${Endpoints.safeText("${e.message}")}"
+            Log.e(TAG, "OpAMP ${AgentState.opampStatus}")
         }
     }
 
@@ -429,7 +430,8 @@ class AgentService : Service() {
             AgentState.queueBytes = metricQueue.sizeBytes()
             if (r.sent > 0 || r.error != null) opamp?.updateHealth()
         } catch (e: Exception) {
-            Log.e(TAG, "send failed", e)
+            // Only the type: the message can hold a header value.
+            Log.e(TAG, "send failed: ${e.javaClass.name}")
         }
     }
 
