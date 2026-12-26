@@ -115,6 +115,12 @@ What makes it so:
   pull requests for new versions each week (`.github/dependabot.yml`). After an
   update of Gradle or a plugin, do a dry run (see above): it checks that two
   builds are still the same.
+  - Their titles start with `build:`, which makes no release. If users need the
+    update, for example for a security problem, change the title to `fix: ...`
+    before the merge.
+  - Update by hand, together, and test on an emulator: OkHttp, the OpenTelemetry
+    libraries, and major versions of Gradle and the Android plugin. Libraries that
+    others bring get no pull request, only a security alert.
 - No dependency info block in the APK (`dependenciesInfo` is off in
   `app/build.gradle.kts`): it is encrypted with a Google key, so no one else
   could rebuild it.

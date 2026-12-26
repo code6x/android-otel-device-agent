@@ -34,7 +34,7 @@ jobs:
           dependency-graph: generate-and-upload
           # Only what is in the released app, not the build tools and the tests.
           dependency-graph-include-projects: ":app"
-          dependency-graph-include-configurations: "releaseRuntimeClasspath"
+          dependency-graph-include-configurations: "releaseRuntimeClasspath|coreLibraryDesugaring"
           cache-disabled: true
 
   submit:
@@ -44,7 +44,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read
       contents: write
     steps:
       - uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
