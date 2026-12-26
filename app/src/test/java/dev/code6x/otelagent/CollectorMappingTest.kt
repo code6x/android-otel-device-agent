@@ -214,6 +214,8 @@ class CollectorMappingTest {
         assertEquals(1_000_000L, start(1_000_000, 7, 900_000, 7))
         // A new boot, also right after the last one.
         assertEquals(1_060_000L, start(1_000_000, 7, 1_060_000, 8))
+        // Only Android started again, not the phone: the bytes go on.
+        assertEquals(1_000_000L, start(1_000_000, 7, 1_000_900, 8))
         // The clock was set after the first reading.
         assertEquals(9_000_000L, start(1_000_000, 7, 9_000_000, 7))
         // A phone without a boot count.

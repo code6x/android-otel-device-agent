@@ -72,9 +72,11 @@ class NetworkCollector(private val context: Context) : Collector {
     /** Kept on disk: after a restart of the app the start time must be the same, or it is a new counter. */
     private fun readCounterStart(): Long {
         val boot = BootCollector.read(context)
+        val count = boot.bootCount ?: -1
         val held = prefs.getLong("start_ms", 0)
-        val start = counterStart(held, prefs.getInt("boot_count", -1), boot)
-        if (start != held) prefs.edit().putLong("start_ms", start).putInt("boot_count", boot.bootCount ?: -1).apply()
+        val heldCount = prefs.getInt("boot_count", -1)
+        val start = counterStart(held, heldCount, boot)
+        if (start != held || count != heldCount) prefs.edit().putLong("start_ms", start).putInt("boot_count", count).apply()
         return start
     }
 
@@ -187,10 +189,13 @@ class NetworkCollector(private val context: Context) : Collector {
         /**
          * The boot time (Unix ms), but [heldMs] in the same boot while the clock did not move much:
          * a start time that moves is a new counter. [heldCount] is -1 when there is no boot count.
+         * The count also goes up when only Android starts again, not the phone; the bytes and the
+         * boot time then stay.
          */
         fun counterStart(heldMs: Long, heldCount: Int, now: BootSnapshot): Long {
             val nowMs = now.wallMs - now.elapsedMs
-            return if (heldCount != (now.bootCount ?: -1) || abs(nowMs - heldMs) > 120_000) nowMs else heldMs
+            val slackMs = if (heldCount == (now.bootCount ?: -1)) 120_000 else 10_000
+            return if (abs(nowMs - heldMs) > slackMs) nowMs else heldMs
         }
     }
 }
