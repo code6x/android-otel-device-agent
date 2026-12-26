@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0](https://github.com/code6x/android-otel-device-agent/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### New
+
+* new metrics: network bytes, mobile signal and charge time left ([#59](https://github.com/code6x/android-otel-device-agent/issues/59)) ([a45ec69](https://github.com/code6x/android-otel-device-agent/commit/a45ec69f33d00deaea72eb261b81b8a30bf95fd0))
+* root mode: on a rooted phone the shell collectors work without Shizuku ([#62](https://github.com/code6x/android-otel-device-agent/issues/62)) ([c704536](https://github.com/code6x/android-otel-device-agent/commit/c7045367d85ef678087425f0c5929a2d9103af7d))
+
+
+### Fixed
+
+* the app asks before it uses a config file that you pick ([#66](https://github.com/code6x/android-otel-device-agent/issues/66)) ([e70ec15](https://github.com/code6x/android-otel-device-agent/commit/e70ec15ecb33d95222847bdc7861a03c6feff882))
+* the OpAMP server sees the right config status after a local change ([#55](https://github.com/code6x/android-otel-device-agent/issues/55)) ([6cf76f8](https://github.com/code6x/android-otel-device-agent/commit/6cf76f8fa6cd04969fca9b6dc141d4c03d261779))
+* the screen keeps showing why an OpAMP config was refused ([#61](https://github.com/code6x/android-otel-device-agent/issues/61)) ([7bcf75b](https://github.com/code6x/android-otel-device-agent/commit/7bcf75b9c84300000e9d8cb01ce859a361f4656a))
+
 ## [0.3.0](https://github.com/code6x/android-otel-device-agent/compare/v0.2.0...v0.3.0) (2026-12-26)
 
 
