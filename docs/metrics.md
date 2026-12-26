@@ -253,7 +253,9 @@ crashes, hangs or is stopped by the phone.
   Some apps have a process with another name: put that name in the list too.
   Android runs a part of a web view in a process of the web view's own package.
 - Android can note one crash twice: when it shows "App keeps stopping", and when
-  that dialog closes. The app counts it once.
+  that dialog closes. The app counts it once. On Android 11 to 15 the second note
+  can have another reason, for example `excessive_resource_usage`. Without a
+  reading before it, the end counts under that reason.
 - Android keeps the last 16 ends of an app. When more happen between two
   readings, the older ones are not counted.
 - An end while Shizuku or root is not ready, or while this app does not run, is
