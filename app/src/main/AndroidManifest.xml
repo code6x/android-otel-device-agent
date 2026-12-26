@@ -58,6 +58,11 @@
                 android:value="Device health telemetry: reads battery, power and network state on a timer and sends it over OTLP." />
         </service>
 
+        <service
+            android:name=".RestartJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".TickReceiver"
             android:exported="false" />

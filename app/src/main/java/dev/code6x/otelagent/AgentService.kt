@@ -107,6 +107,7 @@ class AgentService : Service() {
         super.onCreate()
         instance = this
         startInForeground()
+        RestartJob.clearRefused(this)
         thread = HandlerThread("agent-tick").apply { start() }
         handler = Handler(thread.looper)
         sendExecutor = Executors.newSingleThreadScheduledExecutor()
@@ -502,14 +503,21 @@ class AgentService : Service() {
 
         fun wanted(context: Context) = context.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("enabled", false)
 
-        /** Starts the service and remembers that it should run (also after a reboot). */
+        /** Starts the service and remembers that it should run (also after a reboot, and for [RestartJob]). */
         fun start(context: Context) {
             context.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
-            context.startForegroundService(Intent(context, AgentService::class.java))
+            try {
+                context.startForegroundService(Intent(context, AgentService::class.java))
+            } finally {
+                // Also when Android refused the start: the job then tries again. Not before the start:
+                // the job runs for the first time at once, and must find the service running.
+                RestartJob.schedule(context)
+            }
         }
 
         fun stop(context: Context) {
             context.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
+            RestartJob.cancel(context)
             context.stopService(Intent(context, AgentService::class.java))
         }
 

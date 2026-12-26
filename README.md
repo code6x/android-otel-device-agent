@@ -32,8 +32,9 @@ and install it. Android 8.0 (API 26) or newer. Then:
 2. Press **Start** in the app.
 3. Go through the [setup checklist](#setup-checklist) on the same screen.
 
-The service starts again by itself after a reboot and after an app update,
-if it was running before.
+If it was running before, the service starts again by itself after a reboot,
+after an app update and after Android stopped it: see
+[What restarts the service](#what-restarts-the-service).
 
 ## Quick start
 
@@ -536,6 +537,10 @@ each reading, and a short wake lock until the reading is sent. Without the
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock.
 
+With any `wake_policy`, Android may also wake the phone for a moment about
+every 15 minutes, for the check that
+[restarts the service](#what-restarts-the-service).
+
 On battery, Android's Doze mode allows such alarms only about once in 9
 minutes, unless the app is on the battery optimisation allow-list (setup
 checklist).
@@ -547,7 +552,7 @@ the Android screen for each item where one exists.
 
 - **Notifications allowed** (Android 13+). The service shows a quiet notification.
 - **Battery optimisation off** for this app. Lets it run and send in the
-  background, and start again after an update.
+  background, and start again after an update or after Android stopped it.
 - **Alarms & reminders** (exact alarms) allowed, when `wake_policy` is not
   `never` (Android 12+; on Android 14+ the user must allow it).
 - **OnePlus / OPPO** (OxygenOS, ColorOS): App info → Battery → **Allow
@@ -557,6 +562,35 @@ the Android screen for each item where one exists.
   restrictions** (App info → Battery saver).
 - **A VPN with per-app split tunneling**: **include this app**, or the
   receiver may not be reachable. The queue keeps the data meanwhile.
+
+## What restarts the service
+
+After **Start**, and until you press **Stop**, the service starts again by
+itself:
+
+- **Android itself**: often a few seconds after it stopped the app, but on some
+  phones after hours, or not at all.
+- **A check by the app**, once in each 15 minutes: it starts the service when it
+  does not run. Android chooses the moment, so this can take up to 30 minutes,
+  and longer while the phone sleeps. While the service runs, the check reads and
+  sends nothing.
+- **A reboot** and **an app update**.
+
+On Android 12 and newer, the check can start the service only when
+**battery optimisation is off** for this app (setup checklist). Else Android
+refuses the start: the app screen and logcat say so, and the app tries again
+at the next check. When the battery use of the app is set to **Restricted**,
+Android does not run the check at all.
+
+These do not restart it:
+
+- **Stop** in the app: the service stays stopped until you press **Start**.
+- **Force stop** in the Android settings: Android then runs nothing of this
+  app, also after a reboot, until you open it. Open the app and press **Start**.
+
+**Stop** in Android's own list of active apps (Android 13+) does not last: the
+check starts the service again. To keep it stopped, open the app and press
+**Stop**. If the button says **Start**, press it first, and then **Stop**.
 
 ## Build and test
 

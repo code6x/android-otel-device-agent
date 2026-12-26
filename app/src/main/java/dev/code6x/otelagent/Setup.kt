@@ -32,7 +32,7 @@ object Setup {
         val pm = context.getSystemService(PowerManager::class.java)
         out += SetupItem(
             "Battery optimisation off",
-            "Lets the service run and send in the background.",
+            "Lets the service run and send in the background, and start again when Android stopped it.",
             pm.isIgnoringBatteryOptimizations(pkg),
             @Suppress("BatteryLife")
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")),
