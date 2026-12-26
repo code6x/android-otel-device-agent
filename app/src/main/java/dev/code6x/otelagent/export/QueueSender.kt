@@ -77,8 +77,12 @@ class QueueSender(
     /** The receiver answered, and files left the queue: taken, or one dropped as bad. */
     private val onFileDone: () -> Unit = {},
 ) {
-    /** The most files in the next request: a failure halves it, a good send doubles it. Guarded by [LOCK]. */
+    /** The most files in the next request: a failure halves it. Guarded by [LOCK]. */
     private var maxFiles = MAX_FILES
+
+    /** Good sends since [maxFiles] was halved. Only after some of them it grows again: with a slow network
+     *  each try that is too large is lost data and time. */
+    private var goodSends = 0
 
     /** Set when the service stops: no more files are sent after the one that is on its way. */
     @Volatile var stopped = false
@@ -134,7 +138,7 @@ class QueueSender(
                 code in 200..299 -> {
                     files.forEach(queue::remove)
                     sent += files.size
-                    maxFiles = minOf(maxFiles * 2, MAX_FILES)
+                    if (++goodSends >= GOOD_SENDS) maxFiles = minOf(maxFiles * 2, MAX_FILES)
                     onSent()
                     onFileDone()
                 }
@@ -192,14 +196,17 @@ class QueueSender(
 
     private fun sendLess(files: List<File>) {
         maxFiles = maxOf(files.size / 2, 1)
+        goodSends = 0
     }
 
     companion object {
         private val LOCK = ReentrantLock()
 
-        /** Many proxies refuse more than 1 MB. A larger file goes alone. */
-        const val MAX_JOINED_BYTES = 512 * 1024
+        /** Small enough for a slow mobile network in one time-out, and for the send buffer of the phone: Android
+         *  has no time-out while it writes. A larger file goes alone. */
+        const val MAX_JOINED_BYTES = 128 * 1024
         private const val MAX_FILES = 1000
+        private const val GOOD_SENDS = 4
 
         /** 400 Bad Request, 413 Content Too Large, 422: this body can never be taken. (415 is about the
          *  endpoint, not one body: every body has the same type, so it is kept.) */

@@ -277,6 +277,10 @@ class QueueTest {
         assertEquals(7, QueueSender(q, Poster { _, body -> sizes += body.size; 200 }, maxJoinedBytes = 200).drain(target).sent)
         // A file above the limit goes alone.
         assertEquals(listOf(200, 200, 100, 300, 100), sizes)
+
+        sizes.clear()
+        QueueSender(filled(200, size = 1024), Poster { _, body -> sizes += body.size; 200 }).drain(target)
+        assertEquals(listOf(128 * 1024, 72 * 1024), sizes)
     }
 
     @Test fun onlyTheBadFileIsDropped() {
@@ -284,12 +288,17 @@ class QueueTest {
             val q = filled(10)
             val taken = mutableListOf<Byte>()
             var posts = 0
-            val poster = Poster { _, body -> posts++; if (bad.toByte() in body) 400 else 200.also { taken += body.toList() } }
-            val r = QueueSender(q, poster).drain(target)
+            var refused = 0
+            var done = 0
+            val failures = mutableListOf<SendFailure>()
+            val poster = Poster { _, body -> posts++; if (bad.toByte() in body) 400.also { refused++ } else 200.also { taken += body.toList() } }
+            val r = QueueSender(q, poster, { failures += it }) { done++ }.drain(target)
             assertEquals(SendResult(9, 1, 0, "HTTP 400, file dropped"), r)
             assertEquals("each other file once and in order", (0..9).map { it.toByte() } - bad.toByte(), taken)
             assertEquals(1, q.dropped)
             assertTrue("$posts requests for file $bad", posts <= 11)
+            assertEquals("each refused request counts", List(refused) { SendFailure.HTTP_4XX }, failures)
+            assertEquals("not for a request that is only split", posts - refused + 1, done)
         }
     }
 
@@ -307,12 +316,30 @@ class QueueTest {
             val sizes = mutableListOf<Int>()
             val sender = QueueSender(q, Poster { _, body -> sizes += body.size; if (body.size <= 2) 200 else if (failure != null) throw failure else 502 })
             repeat(3) { sender.drain(target) }
-            // Two are taken, and then twice as many are tried again.
-            assertEquals(listOf(8, 4, 2, 4), sizes)
-            assertEquals(6, q.files().size)
-            repeat(4) { sender.drain(target) }
+            // Then what works stays for four requests, and only after them twice as much is tried.
+            assertEquals(listOf(8, 4, 2, 2, 2, 2), sizes)
+            repeat(20) { q.add(byteArrayOf(9)) }
+            sizes.clear()
+            sender.drain(target)
+            assertEquals(listOf(4), sizes)
+            sender.drain(target)
+            assertEquals(listOf(4, 2, 2, 2, 2, 4), sizes)
+            repeat(3) { sender.drain(target) }
             assertEquals("all get through", 0, q.files().size)
         }
+    }
+
+    @Test fun aFileThatCannotBeReadComesAfterTheOnesBeforeIt() {
+        val q = filled(4)
+        // A folder in place of the third file.
+        q.files()[2].let { it.delete(); it.mkdir() }
+        val posted = mutableListOf<Byte>()
+        val failures = mutableListOf<SendFailure>()
+        val r = QueueSender(q, Poster { _, body -> posted += body.toList(); 200 }, { failures += it }).drain(target)
+        assertEquals(listOf<Byte>(0, 1), posted)
+        assertEquals(listOf(2, 2), listOf(r.sent, r.left))
+        assertNotNull(r.error)
+        assertEquals(listOf(SendFailure.OTHER), failures)
     }
 
     @Test fun withoutAConnectionTheRequestStaysLarge() {
