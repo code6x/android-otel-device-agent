@@ -31,7 +31,9 @@ You need JDK 17 and the Android SDK (compileSdk 36).
 
 CI runs the same three commands on every pull request.
 
-Test on an emulator first. The README shows how to test managed
+Test on an emulator first. `tools/emulator-test.sh` tests the screen, a bad
+config, no network, an update and a reboot; CI runs it when the app changes
+([how to run it](docs/update-tests.md)). The README shows how to test managed
 configurations and OpAMP on an emulator.
 
 ## Pull requests
