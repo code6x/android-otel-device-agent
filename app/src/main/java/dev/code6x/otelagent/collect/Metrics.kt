@@ -58,7 +58,7 @@ object Metrics {
     // the agent itself (sent with every reading)
     val AGENT_START_TIME = MetricDef("device.agent.start_time", "s", "Start time of the app process, Unix seconds; a new value is a new process")
     val AGENT_QUEUE_SIZE = MetricDef("device.agent.queue.size", "By", "Bytes waiting in the disk queue")
-    val AGENT_QUEUE_DROPPED = MetricDef("device.agent.queue.dropped", "{file}", "Queue files dropped (size cap or max age) since the process started")
+    val AGENT_QUEUE_DROPPED = MetricDef("device.agent.queue.dropped", "{file}", "Queue files dropped (size cap, max age, or refused by the receiver) since the process started")
     val AGENT_WAKE = MetricDef("device.agent.wake", "1", "1 when the timer wakes the CPU for readings (wake_policy)")
     val AGENT_SHIZUKU = MetricDef("device.agent.shizuku", "1", "1 for the current Shizuku state, 0 for the others; sent when a Shizuku collector is on")
 

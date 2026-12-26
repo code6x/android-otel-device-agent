@@ -112,6 +112,11 @@ class MainActivity : Activity() {
         sb.append("Last export: ").append(time(AgentState.lastExportMs))
         if (AgentState.lastExportResult.isNotEmpty()) sb.append(" (").append(AgentState.lastExportResult).append(')')
         sb.append('\n')
+        if (loaded.config.exporter.logsEndpoint.isNotEmpty()) {
+            sb.append("Last log export: ").append(time(AgentState.lastLogExportMs))
+            if (AgentState.lastLogExportResult.isNotEmpty()) sb.append(" (").append(AgentState.lastLogExportResult).append(')')
+            sb.append('\n')
+        }
         val files = AgentService.queueFiles()
         val bytes = AgentService.queueBytes()
         sb.append("Queue: ").append(if (files == null) "-" else "$files files, ${bytes!! / 1024} KiB").append('\n')

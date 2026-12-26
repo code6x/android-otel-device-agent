@@ -12,7 +12,12 @@ fun interface Poster {
     fun post(target: Target, body: ByteArray): Int
 }
 
-data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error: String?)
+data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error: String?) {
+    /** Nothing waited and nothing went wrong. */
+    val idle get() = sent == 0 && dropped == 0 && error == null
+
+    fun text() = if (error == null) "ok, sent $sent" else "sent $sent, then: $error"
+}
 
 /**
  * Sends the queue in order, oldest first. Stops at the first failure, so the order is kept
@@ -44,7 +49,7 @@ class QueueSender(private val queue: FileQueue, private val poster: Poster = Htt
                 // it blocks the queue for ever. Any other answer (3xx, 401, 403, 404, 408, 415, 429,
                 // 5xx) may be a passing problem of the receiver or the network: keep the file.
                 code in DROP_CODES -> {
-                    queue.remove(f)
+                    queue.reject(f)
                     dropped++
                     error = "HTTP $code, file dropped"
                 }

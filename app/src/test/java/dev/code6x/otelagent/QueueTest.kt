@@ -100,6 +100,7 @@ class QueueTest {
         assertEquals(1, r.sent)
         assertEquals(1, r.dropped)
         assertEquals(0, r.left)
+        assertEquals("counted for device.agent.queue.dropped", 1, q.dropped)
     }
 
     @Test fun authErrorsNotFoundAndRedirectsKeepTheQueue() {
