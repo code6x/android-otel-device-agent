@@ -49,6 +49,8 @@ import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.OtlpEncoder
 import dev.code6x.otelagent.export.QueueSender
+import dev.code6x.otelagent.export.SendGate
+import dev.code6x.otelagent.export.SendLock
 import dev.code6x.otelagent.export.Target
 import java.io.File
 import java.util.concurrent.Executors
@@ -80,6 +82,8 @@ class AgentService : Service() {
     private lateinit var appNetwork: AppNetworkCollector
     private lateinit var collectors: List<Collector>
     private lateinit var shell: CollectorShell
+    private lateinit var sends: SendGate
+    /** For one tick, until its readings are in the queue. The send has a lock of its own, see [SendGate]. */
     private lateinit var tickLock: PowerManager.WakeLock
     private lateinit var holdLock: PowerManager.WakeLock
     private lateinit var alarmIntent: PendingIntent
@@ -126,7 +130,7 @@ class AgentService : Service() {
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = sendNow(null)
+        override fun onAvailable(network: Network) = sends.request(awake = false)
     }
 
     override fun onCreate() {
@@ -140,6 +144,13 @@ class AgentService : Service() {
         val pm = getSystemService(PowerManager::class.java)
         tickLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "otelagent:tick").apply { setReferenceCounted(false) }
         holdLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "otelagent:hold").apply { setReferenceCounted(false) }
+        val sendLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "otelagent:send").apply { setReferenceCounted(false) }
+        sends = SendGate(sendExecutor, object : SendLock {
+            override fun hold() = sendLock.acquire(60_000)
+            override fun release() {
+                if (sendLock.isHeld) sendLock.release()
+            }
+        }, SystemClock::elapsedRealtime, ::drainAll)
         alarmIntent = PendingIntent.getBroadcast(
             this, 0, Intent(this, TickReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -151,8 +162,8 @@ class AgentService : Service() {
         metricQueue = FileQueue(File(queueRoot, "metrics"), 0, 0)
         logQueue = FileQueue(File(queueRoot, "logs"), 0, 0)
         appNetwork = AppNetworkCollector(this, metricQueue)
-        metricSender = QueueSender(metricQueue)
-        logSender = QueueSender(logQueue)
+        metricSender = QueueSender(metricQueue, onFileDone = sends::fileDone)
+        logSender = QueueSender(logQueue, onFileDone = sends::fileDone)
         applyConfig(store.load())
 
         registerReceiver(powerReceiver, IntentFilter().apply {
@@ -166,7 +177,7 @@ class AgentService : Service() {
         } catch (e: RuntimeException) {
             Log.w(TAG, "no network callback: ${e.message}")
         }
-        sendExecutor.scheduleWithFixedDelay({ drainAll() }, 30, 30, TimeUnit.SECONDS)
+        sendExecutor.scheduleWithFixedDelay({ sends.request(awake = false) }, 30, 30, TimeUnit.SECONDS)
         handler.post { checkBoot() }
         if (Build.VERSION.SDK_INT >= 30) handler.post { checkExits() }
         handler.post(tickRunnable)
@@ -200,6 +211,7 @@ class AgentService : Service() {
             getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback)
         } catch (_: RuntimeException) {
         }
+        sends.close()
         sendExecutor.shutdown()
         thread.quitSafely()
         synchronized(this) {
@@ -340,7 +352,7 @@ class AgentService : Service() {
         if (on != last) prefs.edit().putString("battery_save", on?.key).commit()
     }
 
-    /** Keeps the CPU awake until this tick is sent, also when the timer does not wake it. */
+    /** Keeps the CPU awake for this tick and its send, also when the timer does not wake it. */
     @Synchronized
     private fun lockForSend() {
         if (!destroyed) tickLock.acquire(60_000)
@@ -407,9 +419,10 @@ class AgentService : Service() {
             AgentState.lastReadingMs = wall
             Log.i(TAG, "tick: read ${due.joinToString()}; charging=${phone.charging} wake=$wake battery_save=${saveReason?.key ?: "off"}")
         }
-        // Keep the CPU awake (if this tick came by alarm) until the send is done.
-        sendNow(if (tickLock.isHeld) ({ if (tickLock.isHeld) tickLock.release() }) else null)
+        // Keep the CPU awake for the send too, if this tick came by alarm.
+        sends.request(awake = tickLock.isHeld)
         schedule(plan.nextDelay(now, intervals()), wake)
+        if (tickLock.isHeld) tickLock.release()
     }
 
     @Synchronized
@@ -533,20 +546,6 @@ class AgentService : Service() {
     /** Address, headers and compression from the same config: a reload during a send must not mix two of them. */
     private fun target(url: String, exporter: ExporterConfig): Target? =
         if (url.isEmpty()) null else Target(url, exporter.headers, exporter.timeoutSeconds, exporter.compression == Compression.GZIP)
-
-    private fun sendNow(after: (() -> Unit)?) {
-        try {
-            sendExecutor.execute {
-                try {
-                    drainAll()
-                } finally {
-                    after?.invoke()
-                }
-            }
-        } catch (e: java.util.concurrent.RejectedExecutionException) {
-            after?.invoke()
-        }
-    }
 
     private fun drainAll() {
         try {

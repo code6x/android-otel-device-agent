@@ -26,7 +26,12 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
  * Sends the queue in order, oldest first. Stops at the first failure, so the order is kept
  * and nothing is lost; the next call tries again.
  */
-class QueueSender(private val queue: FileQueue, private val poster: Poster = HttpPoster) {
+class QueueSender(
+    private val queue: FileQueue,
+    private val poster: Poster = HttpPoster,
+    /** The receiver answered, and a file left the queue: taken, or dropped as bad. */
+    private val onFileDone: () -> Unit = {},
+) {
     /** Set when the service stops: no more files are sent after the one that is on its way. */
     @Volatile var stopped = false
 
@@ -65,6 +70,7 @@ class QueueSender(private val queue: FileQueue, private val poster: Poster = Htt
                 code in 200..299 -> {
                     queue.remove(f)
                     sent++
+                    onFileDone()
                 }
                 // The receiver says the body itself is bad and will never take it: drop it, or
                 // it blocks the queue for ever. Any other answer (3xx, 401, 403, 404, 408, 415, 429,
@@ -73,6 +79,7 @@ class QueueSender(private val queue: FileQueue, private val poster: Poster = Htt
                     queue.reject(f)
                     dropped++
                     error = "HTTP $code, file dropped"
+                    onFileDone()
                 }
                 else -> {
                     error = "HTTP $code"

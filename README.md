@@ -297,7 +297,7 @@ default. Example (all keys):
 | `exporter.logs_endpoint` | empty | Full URL of the OTLP/HTTP **logs** endpoint, for the log records. Empty: no log records |
 | `exporter.protocol` | `http/protobuf` | The only value supported now |
 | `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values. A value must not have control characters (a tab is allowed). They belong to the server they were set for: see [Remote config](#remote-config) |
-| `exporter.timeout` | `10` | Seconds, 1–300 |
+| `exporter.timeout` | `10` | Seconds, 1–300. Better not above 60: the app keeps the CPU awake for a minute at most, so on a phone that sleeps a longer timeout can end much later, and the readings wait |
 | `exporter.compression` | `none` | `none` or `gzip`, for metrics and logs. `gzip` sends less data (useful on a metered network); the receiver must accept `Content-Encoding: gzip`. Try it first: a receiver that cannot read it may answer 400, and the app then drops that data. It also holds for data that already waits in the queue |
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
@@ -601,7 +601,10 @@ So `wake_policy` decides whether the timer wakes the CPU:
 | `always` | wakes the CPU for each reading | wakes the CPU for each reading | The CPU wakes once per interval (60 s by default) for a short time. This keeps the readings on time, but uses more battery than the other values. A longer interval costs less. |
 
 How the app wakes the CPU: an exact alarm (`setExactAndAllowWhileIdle`) for
-each reading, and a short wake lock until the reading is sent. Without the
+each reading, and a short wake lock until the reading is sent, for one minute at
+most. When more readings wait in the queue, the minute starts again after each
+request that took less than 10 seconds. So a receiver that answers slower than the
+readings come does not keep the CPU awake all the time. Without the
 "Alarms & reminders" permission (Android 12+ may not grant it), it holds a
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock.
@@ -635,7 +638,7 @@ charger and Battery Saver at once.
 The receiver sees each change: all collectors read once at the start and once at
 the end, `device.agent.battery_save` is 1 while the mode is on, and a log record says
 why it started or ended (needs `exporter.logs_endpoint`). For these two readings
-the app keeps the CPU awake until they are sent (at most one minute). The app
+the app keeps the CPU awake until they are sent (at most one minute, as [above](#wake_policy-waking-the-cpu)). The app
 screen shows the mode too.
 
 **What it costs you:** fewer readings when the battery is low. With

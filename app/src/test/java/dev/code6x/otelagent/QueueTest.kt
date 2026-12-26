@@ -131,13 +131,15 @@ class QueueTest {
         repeat(3) { q.add(byteArrayOf(it.toByte())) }
         val posted = mutableListOf<Byte>()
         val codes = ArrayDeque(listOf(200, 503))
-        val sender = QueueSender(q, Poster { _, body -> posted += body[0]; codes.removeFirst() })
+        var done = 0
+        val sender = QueueSender(q, Poster { _, body -> posted += body[0]; codes.removeFirst() }) { done++ }
         val r = sender.drain(target)
         assertEquals(1, r.sent)
         assertEquals(2, r.left)
         assertEquals("HTTP 503", r.error)
         assertEquals(listOf<Byte>(0, 1), posted)
         assertEquals(listOf<Byte>(1, 2), q.files().map { it.readBytes()[0] })
+        assertEquals("only for the file that left the queue", 1, done)
     }
 
     @Test fun networkErrorKeepsEverything() {
@@ -154,7 +156,9 @@ class QueueTest {
         val q = queue()
         repeat(2) { q.add(byteArrayOf(it.toByte())) }
         val codes = ArrayDeque(listOf(400, 204))
-        val r = QueueSender(q, Poster { _, _ -> codes.removeFirst() }).drain(target)
+        var done = 0
+        val r = QueueSender(q, Poster { _, _ -> codes.removeFirst() }) { done++ }.drain(target)
+        assertEquals(2, done)
         assertEquals(1, r.sent)
         assertEquals(1, r.dropped)
         assertEquals(0, r.left)
