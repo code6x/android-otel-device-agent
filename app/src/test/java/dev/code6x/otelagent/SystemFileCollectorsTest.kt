@@ -100,7 +100,8 @@ class SystemFileCollectorsTest {
             supply("usb", "type" to "USB", "online" to "1", "usb_type" to "Unknown SDP [PD_PPS] CDP", "voltage_now" to "9012000", "current_now" to "1670000") +
             supply("ucsi-source-psy-USBC000:001", "type" to "USB", "online" to "1", "usb_type" to "[C] PD", "voltage_now" to "5000000") +
             supply("wireless", "type" to "Wireless", "online" to "0", "voltage_now" to "0", "current_now" to "0") +
-            supply("ac", "type" to "Mains", "current_now" to "500000") +
+            supply("ac", "type" to "Mains", "online" to "1", "current_now" to "500000") +
+            supply("second-gauge", "type" to "Unknown", "voltage_now" to "4210000", "current_now" to "-150000") +
             supply("no-values", "type" to "USB", "online" to "1") +
             supply("no-type", "online" to "1", "voltage_now" to "5000000")
         assertEquals(
@@ -110,8 +111,30 @@ class SystemFileCollectorsTest {
         assertEquals(listOf(ShellCommand.CHARGER), commands)
     }
 
+    @Test fun chargerOfQualcomm() {
+        fun read(realType: String) = read(
+            supply("usb", "type" to "USB_PD", "real_type" to realType, "online" to "1", "voltage_now" to "5012000", "input_current_now" to "480000"),
+            ::ChargerCollector,
+        )
+        assertEquals(charger("usb", "USB_DCP", 5.012, 0.48), read("USB_DCP"))
+        assertEquals(charger("usb", "USB_PD", 5.012, 0.48), read("Unknown"))
+    }
+
+    @Test fun millivolts() {
+        fun volts(value: String) = read(supply("usb", "type" to "USB", "online" to "1", "voltage_now" to value), ::ChargerCollector).single().value
+        assertEquals(5.0, volts("5000"), 0.0)
+        assertEquals(20.0, volts("20000"), 0.0)
+        assertEquals(4.4, volts("4400000"), 0.0)
+        assertEquals(0.0, volts("0"), 0.0)
+    }
+
+    @Test fun units() {
+        val metrics = listOf(Metrics.STORAGE_LIFE_USED, Metrics.STORAGE_RESERVE, Metrics.THERMAL_ZONE_TEMPERATURE, Metrics.CHARGER_VOLTAGE, Metrics.CHARGER_CURRENT)
+        assertEquals(listOf("1", "1", "Cel", "V", "A"), metrics.map { it.unit })
+    }
+
     @Test fun usbTypes() {
-        fun type(text: String) = read(supply("usb", "type" to "USB", "usb_type" to text, "voltage_now" to "1"), ::ChargerCollector).single().attributes["device.charger.type"]
+        fun type(text: String) = read(supply("usb", "type" to "USB", "online" to "1", "usb_type" to text, "voltage_now" to "5000000"), ::ChargerCollector).single().attributes["device.charger.type"]
         assertEquals("DCP", type("Unknown SDP [DCP] CDP"))
         assertEquals("DCP", type("DCP"))
         // Not known: the type of the source itself.

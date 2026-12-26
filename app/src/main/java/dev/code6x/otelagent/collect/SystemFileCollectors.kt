@@ -70,23 +70,30 @@ class ChargerCollector(private val shell: Shell) : Collector {
     companion object {
         /** The battery and its gauge; the collector `battery` is for them. */
         private val NOT_A_SOURCE = setOf("Battery", "BMS")
+        private const val UNKNOWN = "Unknown"
         private val SELECTED = Regex("""\[(.+?)]""")
 
         fun map(lines: Sequence<String>): List<Reading> =
             systemFiles(lines, "/sys/class/power_supply/").flatMap { (name, files) ->
                 val type = files["type"]
-                if (type == null || type in NOT_A_SOURCE || files["online"] == "0") return@flatMap emptyList()
-                val attributes = mapOf("device.charger.name" to name, "device.charger.type" to (usbType(files["usb_type"]) ?: type))
-                // The kernel has microvolts and microamperes.
+                // Without `online` it is not a source, but for example a second gauge of the battery.
+                if (type == null || type in NOT_A_SOURCE || (files["online"] ?: "0") == "0") return@flatMap emptyList()
+                // Qualcomm: `type` is always USB_PD, and `real_type` is the type in use.
+                val used = usbType(files["usb_type"]) ?: files["real_type"]?.takeIf { it != UNKNOWN } ?: type
+                val attributes = mapOf("device.charger.name" to name, "device.charger.type" to used)
                 listOfNotNull(
-                    files["voltage_now"]?.toLongOrNull()?.let { Reading(Metrics.CHARGER_VOLTAGE, it / 1e6, attributes) },
-                    files["current_now"]?.toLongOrNull()?.let { Reading(Metrics.CHARGER_CURRENT, it / 1e6, attributes) },
+                    files["voltage_now"]?.toLongOrNull()?.let { Reading(Metrics.CHARGER_VOLTAGE, volts(it), attributes) },
+                    // The kernel has microamperes.
+                    (files["current_now"] ?: files["input_current_now"])?.toLongOrNull()?.let { Reading(Metrics.CHARGER_CURRENT, it / 1e6, attributes) },
                 )
             }
 
+        /** The kernel has microvolts, but some drivers give millivolts: no source has less than 0.1 V. */
+        private fun volts(value: Long): Double = if (value < 100_000) value / 1e3 else value / 1e6
+
         /** `Unknown SDP [DCP] CDP`: DCP. Some drivers have only the type itself. */
         private fun usbType(text: String?): String? =
-            (text?.let { SELECTED.find(it)?.groupValues?.get(1) } ?: text?.takeIf { ' ' !in it })?.takeIf { it != "Unknown" }
+            (text?.let { SELECTED.find(it)?.groupValues?.get(1) } ?: text?.takeIf { ' ' !in it })?.takeIf { it != UNKNOWN }
     }
 }
 

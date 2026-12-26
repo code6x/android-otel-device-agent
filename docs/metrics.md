@@ -323,6 +323,8 @@ Only with root. Default interval: 3600 seconds, because the values change in mon
 | `device.storage.reserve` | gauge | `1` | `device.storage.reserve.state`: `normal`, `warning`, `urgent` | UFS: `eol_info` in the same folder. eMMC: `/sys/block/mmcblk0/device/pre_eol_info` | | 1 for the current state of the reserved blocks, which replace worn blocks, 0 for the others. `warning`: 80 % of them are used. `urgent`: the storage is near its end |
 
 - A value that the chip does not give (`0x00`) is not sent.
+- eMMC: the phone reads the values only when it starts, so they do not change
+  before the next restart.
 - A phone without these files sends nothing. This is not an error.
 
 ### Collector `thermal_zones`
@@ -339,22 +341,26 @@ Only with root. One point for each thermal zone of the kernel.
   The numbers can change after an update of the phone.
 - Values below -100 °C and above 200 °C are not sent: drivers use them for a
   sensor that is off or missing.
+- Some older phones have tenths of °C in some zones, for example the Pixel 2
+  for its CPU: then the values are 100 times too small.
 - On some phones a few zones are not a temperature, but for example the battery
   level or a voltage. Their name tells it.
 
 ### Collector `charger`
 
-Only with root. One point for each power source that is connected (`online` is
-not 0). The battery itself is left out: see the collector `battery`.
+Only with root. One point for each power source that is connected (it has a file
+`online` that is not 0). The battery itself is left out: see the collector
+`battery`.
 
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
-| `device.charger.voltage` | gauge | `V` | `device.charger.name`: name of the power source in the kernel; `device.charger.type`: the USB type in use, for example `SDP` (computer), `DCP` (charger), `PD`, or if it is not known the type of the source: `USB`, `Mains`, `Wireless` | `/sys/class/power_supply/*/voltage_now` (µV, divided by 1,000,000); `type`, `online`, `usb_type` | | Voltage of the power source |
-| `device.charger.current` | gauge | `A` | the same | `/sys/class/power_supply/*/current_now` (µA, divided by 1,000,000) | | Current of the power source |
+| `device.charger.voltage` | gauge | `V` | `device.charger.name`: name of the power source in the kernel; `device.charger.type`: the USB type in use as the driver names it, for example `SDP` or `USB` (computer), `DCP` or `USB_DCP` (charger), `PD` or `USB_PD`, or if it is not known the type of the source: `USB`, `Mains`, `Wireless`, `Unknown` | `/sys/class/power_supply/*/voltage_now` (µV, divided by 1,000,000; a value below 100,000 is mV, divided by 1,000); `online`; `usb_type`, else `real_type`, else `type` | | Voltage of the power source |
+| `device.charger.current` | gauge | `A` | the same | `/sys/class/power_supply/*/current_now`, else `input_current_now` (µA, divided by 1,000,000) | | Current of the power source |
 
 - Which files there are depends on the driver. One that is missing is not sent.
-- The units are those of the kernel's documentation. Some drivers use others (mV,
-  mA): then the values are 1,000 times too small.
+- Some drivers give the current in mA, not in µA: then it is 1,000 times too small.
+- A chip inside the phone can be there as a source too, for example the one that
+  charges the battery. Its voltage is that of the battery.
 
 ### Collector `batterystats`
 

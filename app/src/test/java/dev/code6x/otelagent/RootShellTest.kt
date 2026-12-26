@@ -94,7 +94,7 @@ class RootShellTest {
                 "grep -Hs . " + listOf("eol_info", "life_time_estimation_a", "life_time_estimation_b").joinToString(" ") { "/sys/block/sda/device/../../../health_descriptor/$it" } +
                     " /sys/block/mmcblk0/device/pre_eol_info /sys/block/mmcblk0/device/life_time",
                 "grep -Hs . /sys/class/thermal/thermal_zone*/type /sys/class/thermal/thermal_zone*/temp",
-                "grep -Hs . " + listOf("type", "online", "usb_type", "voltage_now", "current_now").joinToString(" ") { "/sys/class/power_supply/*/$it" },
+                "grep -Hs . " + listOf("type", "online", "usb_type", "real_type", "voltage_now", "current_now", "input_current_now").joinToString(" ") { "/sys/class/power_supply/*/$it" },
             ),
             ShellCommand.entries.map { it.args.joinToString(" ") },
         )
@@ -102,6 +102,7 @@ class RootShellTest {
         for (c in ShellCommand.entries.filter { "-t" in it.args }) {
             assertTrue(c.name, c.args[c.args.indexOf("-t") + 1].toLong() * 1000 < c.timeoutMs)
         }
+        for (c in ShellCommand.entries) assertEquals(c.name, if (c.args[0] == "grep") 0..2 else 0..0, c.exitCodes)
         // Nothing that a shell reads in a special way, but `*` in a path for root.
         for (c in ShellCommand.entries) for (arg in c.args) {
             assertTrue(arg, Regex("[A-Za-z0-9.,+-]+").matches(arg) || c.root && Regex("/sys/[a-z0-9_./*]+").matches(arg))
@@ -382,6 +383,7 @@ class RootShellTest {
             c.update(ShellAccess.AUTO, true)
             c.assertUses("shizuku", "shizuku", "root_refused")
         }
+        assertEquals("not available: needs root (shell.access)", error { c.run(ShellCommand.CHARGER) }.message)
         assertEquals(1, startCount())
     }
 

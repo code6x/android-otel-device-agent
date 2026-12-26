@@ -39,8 +39,10 @@ enum class ShellCommand(vararg args: String, val timeoutMs: Long = 10_000, val r
         "/sys/class/power_supply/*/type",
         "/sys/class/power_supply/*/online",
         "/sys/class/power_supply/*/usb_type",
+        "/sys/class/power_supply/*/real_type",
         "/sys/class/power_supply/*/voltage_now",
         "/sys/class/power_supply/*/current_now",
+        "/sys/class/power_supply/*/input_current_now",
         root = true,
     ),
     ;

@@ -530,7 +530,7 @@ Without both, the other collectors work as before.
 | `app_battery` | for each package in `collectors.app_battery.packages`: the battery charge it used since Android last reset its statistics | `dumpsys -t 25 batterystats -c android` |
 | `storage_health` (root) | wear of the storage chip: used part of its life time, and the state of its reserved blocks | `grep -Hs .` on the files `eol_info`, `life_time_estimation_a` and `life_time_estimation_b` (UFS), `pre_eol_info` and `life_time` (eMMC) of the first disk |
 | `thermal_zones` (root) | temperature of every thermal zone of the kernel | `grep -Hs .` on `type` and `temp` in `/sys/class/thermal/thermal_zone*/` |
-| `charger` (root) | voltage, current and type of each connected power source | `grep -Hs .` on `type`, `online`, `usb_type`, `voltage_now` and `current_now` in `/sys/class/power_supply/*/` |
+| `charger` (root) | voltage, current and type of each connected power source | `grep -Hs .` on `type`, `online`, `usb_type`, `real_type`, `voltage_now`, `current_now` and `input_current_now` in `/sys/class/power_supply/*/` |
 
 Log records go to `exporter.logs_endpoint`; when it is empty, they are not sent.
 When the `batterystats` dump fails 3 times for one gap (time-out or error), that gap is dropped.
