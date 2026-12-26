@@ -563,7 +563,8 @@ The `spike/` folder is the separate spike project of issue #1; it is not
 part of the app build. `tools/testowner` is a test device owner for the
 emulator ([Managed configurations](#managed-configurations)); it is not
 released. Test records: [`docs/mvp-tests.md`](docs/mvp-tests.md),
-[`docs/remote-config-tests.md`](docs/remote-config-tests.md). Releases: [`docs/release.md`](docs/release.md).
+[`docs/remote-config-tests.md`](docs/remote-config-tests.md),
+[`docs/update-tests.md`](docs/update-tests.md). Releases: [`docs/release.md`](docs/release.md).
 Test results of the MVP: [`docs/mvp-tests.md`](docs/mvp-tests.md).
 
 ## How this project is made
