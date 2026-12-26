@@ -570,9 +570,10 @@ itself:
 
 - **Android itself**: often a few seconds after it stopped the app, but on some
   phones after hours, or not at all.
-- **A check by the app**, about every 15 minutes (later while the phone
-  sleeps): it starts the service when it does not run. While the service runs,
-  the check reads and sends nothing.
+- **A check by the app**, once in each 15 minutes: it starts the service when it
+  does not run. Android chooses the moment, so this can take up to 30 minutes,
+  and longer while the phone sleeps. While the service runs, the check reads and
+  sends nothing.
 - **A reboot** and **an app update**.
 
 On Android 12 and newer, the check can start the service only when
