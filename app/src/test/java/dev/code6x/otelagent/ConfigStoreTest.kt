@@ -54,6 +54,14 @@ class ConfigStoreTest {
         assertEquals(WakePolicy.NEVER, store.load().config.wakePolicy)
     }
 
+    @Test fun aSavedOpampConfigThatIsRefusedNowIsNotReported() {
+        store.saveOpamp("wss://one.example/v1/opamp", never, "0a")
+        // No exporter endpoint any more: the saved config is refused, so its hash must not count as applied.
+        store.import("""{"opamp": {"endpoint": "wss://one.example/v1/opamp"}}""")
+        assertEquals(WakePolicy.WHEN_CHARGING, store.load().config.wakePolicy)
+        assertEquals("", store.opampHash("wss://one.example/v1/opamp"))
+    }
+
     @Test fun savedOpampConfigThatIsNotReadableIsLeftOut() {
         localFile("wss://one.example/v1/opamp")
         opampFile("{")

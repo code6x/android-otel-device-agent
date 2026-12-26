@@ -92,19 +92,33 @@ object ConfigLoader {
     /** A character of an HTTP header name (a "token"). */
     private fun tokenChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "!#$%&'*+-.^_`|~"
 
+    /** Android reads these as settings of the connection, and throws on another value. */
+    private val ANDROID_HEADERS = setOf("x-android-protocols", "x-android-transports")
+
     /** Without the text of the parser: on Android it holds the whole input, so also the header values. */
     const val BAD_JSON = "not valid JSON (it must be one object in { })"
 
     /** Turns one JSON document into leaf values by path. Throws [ConfigException]. */
     fun flatten(json: String): Map<List<String>, Any> {
-        val root = try {
-            JSONObject(json)
-        } catch (_: JSONException) {
-            throw ConfigException(BAD_JSON)
-        }
         val out = LinkedHashMap<List<String>, Any>()
-        walk(root, emptyList(), out)
+        parsing { walk(JSONObject(json), emptyList(), out) }
         return out
+    }
+
+    /** Android's JSON parser has no nesting limit: a document nested thousands deep overflows the stack. */
+    internal fun <T> parsing(block: () -> T): T = try {
+        block()
+    } catch (_: JSONException) {
+        throw ConfigException(BAD_JSON)
+    } catch (_: StackOverflowError) {
+        throw ConfigException(BAD_JSON)
+    }
+
+    /** The key for a message. Of a bad header name only the good start: somebody may have put "Name: value" there. */
+    private fun label(p: List<String>): String {
+        val header = p.getOrNull(HEADERS.size)
+        if (header == null || p.subList(0, HEADERS.size) != HEADERS || header.all(::tokenChar)) return p.joinToString(" > ")
+        return "${HEADERS.joinToString(" > ")} > ${header.takeWhile(::tokenChar)}..."
     }
 
     private fun walk(obj: JSONObject, path: List<String>, out: MutableMap<List<String>, Any>) {
@@ -112,7 +126,7 @@ object ConfigLoader {
             val p = path + k
             when (val v = obj.get(k)) {
                 is JSONObject -> walk(v, p, out)
-                is JSONArray -> throw ConfigException("${p.joinToString(" > ")}: a list is not allowed here")
+                is JSONArray -> throw ConfigException("${label(p)}: a list is not allowed here")
                 JSONObject.NULL -> {}
                 else -> out[p] = v
             }
@@ -136,7 +150,7 @@ object ConfigLoader {
                     continue
                 }
                 if (!known(p)) {
-                    warnings += "${p.joinToString(" > ")} (${source.label}): unknown key, not used"
+                    warnings += "${label(p)} (${source.label}): unknown key, not used"
                     continue
                 }
                 layer[p] = ConfigEntry(p, v, source)
@@ -145,7 +159,7 @@ object ConfigLoader {
             val old = merged.keys.filter { isHeader(it) }
             if (servers.isNotEmpty() && !servers.containsAll(now) && old.isNotEmpty()) {
                 merged.keys.removeAll(old.toSet())
-                warnings += "exporter > headers (${source.label}): this layer sets an endpoint on another server, " +
+                warnings += "exporter > headers (${source.label}): this layer sets an endpoint or a Host header of another server, " +
                     "so headers from the layers under it are not used: ${old.joinToString { it.last() }}"
             }
             if (now.isNotEmpty()) servers = now
@@ -160,10 +174,16 @@ object ConfigLoader {
 
     private fun isHeader(p: List<String>) = p.size == HEADERS.size + 1 && p.subList(0, HEADERS.size) == HEADERS
 
-    /** The servers of the metrics and the logs endpoint; empty when none is set. */
-    private fun servers(m: Map<List<String>, ConfigEntry>): Set<String> =
-        EXPORTER_ENDPOINTS.map { (m[it]?.value as? String).orEmpty().trim() }.filter { it.isNotEmpty() }
-            .map { Endpoints.server(it) }.toSet()
+    /**
+     * The servers of the metrics and the logs endpoint; empty when none is set. A Host header is
+     * part of it: a proxy can choose the server by it.
+     */
+    private fun servers(m: Map<List<String>, ConfigEntry>): Set<String> {
+        val urls = EXPORTER_ENDPOINTS.map { (m[it]?.value as? String).orEmpty().trim() }.filter { it.isNotEmpty() }
+        if (urls.isEmpty()) return emptySet()
+        val hosts = m.filterKeys { isHeader(it) && it.last().equals("Host", ignoreCase = true) }.values
+        return (urls.map { Endpoints.server(it) } + hosts.map { "Host ${it.value}" }).toSet()
+    }
 
     private fun known(p: List<String>): Boolean {
         if (FREE_MAPS.any { p.size == it.size + 1 && p.subList(0, it.size) == it }) return true
@@ -174,7 +194,7 @@ object ConfigLoader {
     }
 
     private fun build(m: Map<List<String>, Any>): AgentConfig {
-        fun name(p: List<String>) = p.joinToString(" > ")
+        fun name(p: List<String>) = label(p)
         fun str(vararg p: String): String = when (val v = m[p.toList()]) {
             is String -> v.trim()
             null -> ""
@@ -210,14 +230,14 @@ object ConfigLoader {
             if (url.isNotEmpty() && Endpoints.parse(url) == null) throw ConfigException("exporter > $key: not a valid URL")
         }
         // HttpURLConnection throws on a bad header, and its message can hold the value.
-        val headers = freeMap(HEADERS)
+        // One line break at the end is normal for a token read from a file: Android removes it, so do we.
+        val headers = freeMap(HEADERS).mapValues { it.value.removeSuffix("\n").removeSuffix("\r") }
         for ((k, v) in headers) {
-            if (k.isEmpty() || !k.all(::tokenChar)) {
-                // Only the good start of the name: somebody may have put "Name: value" there.
-                throw ConfigException("${name(HEADERS)} > ${k.takeWhile(::tokenChar)}...: not a valid HTTP header name")
+            if (k.isEmpty() || !k.all(::tokenChar) || k.lowercase() in ANDROID_HEADERS) {
+                throw ConfigException("${name(HEADERS + k)}: not a valid HTTP header name, or reserved by Android")
             }
-            if (!printableAscii(v)) {
-                throw ConfigException("${name(HEADERS)} > $k: the value must be printable ASCII characters (it is not shown here)")
+            if (v.any { it < ' ' && it != '\t' || it == '\u007f' }) {
+                throw ConfigException("${name(HEADERS + k)}: the value must not have control characters (it is not shown here)")
             }
         }
         // The OpenTelemetry SDK throws on any other name, and the service would not start.

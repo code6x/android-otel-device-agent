@@ -75,8 +75,12 @@ class ConfigStore(private val context: Context) {
         Log.i(TAG, "local config removed")
     }
 
-    /** Hash of the last OpAMP config from [endpoint] that was applied (hex), or empty. */
-    fun opampHash(endpoint: String): String = opampSaved(endpoint)?.optString("hash").orEmpty()
+    /** Hash (hex) of the saved OpAMP config from [endpoint], or empty when there is none or [load] does not use it. */
+    fun opampHash(endpoint: String): String {
+        val saved = opampSaved(endpoint) ?: return ""
+        val used = Layers.checkRemote(Layers.usable(baseLayers()), saved.optString("body")) is RemoteResult.Applied
+        return if (used) saved.optString("hash") else ""
+    }
 
     /** Keeps an applied OpAMP config, its hash and the OpAMP endpoint it came from. */
     fun saveOpamp(endpoint: String, body: String, hashHex: String) {

@@ -302,7 +302,7 @@ the table below):
 | `exporter.endpoint` | empty | Full URL of the OTLP/HTTP **metrics** endpoint (for VictoriaMetrics: `http://HOST:8428/opentelemetry/v1/metrics`). Empty: the data stays in the queue until an endpoint is set |
 | `exporter.logs_endpoint` | empty | Full URL of the OTLP/HTTP **logs** endpoint, for the boot log record. Empty: no log records |
 | `exporter.protocol` | `http/protobuf` | The only value supported now |
-| `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values. They belong to the server they were set for: see [Remote config](#remote-config) |
+| `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values. A value must not have control characters (a tab is allowed). They belong to the server they were set for: see [Remote config](#remote-config) |
 | `exporter.timeout` | `10` | Seconds, 1–300 |
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
@@ -398,7 +398,7 @@ layer may set only some keys. A layer that is wrong is not used (the screen
 shows a warning), and the layers under it stay in use.
 
 Headers stay with their server: when a layer sets an exporter endpoint on
-another server (scheme, host or port), the headers from the layers under it are
+another server (scheme, host, port or `Host` header), the headers from the layers under it are
 not used, and the screen shows a warning. Set the headers for the new server in
 the same layer or a later one; headers set before any endpoint go to the first
 endpoint that a later layer sets.
@@ -460,6 +460,7 @@ with the name `""` (or as the only file).
 - **An empty config** changes nothing. The server sends one, for example,
   when it has no config for this agent, also after a reconnect or a restart.
   The last good config stays.
+- The app does not follow redirects of the OpAMP server: set the final address.
 - The OpAMP config may not change `opamp.*` keys (a server cannot cut itself
   off). When OpAMP is turned off, or `opamp.endpoint` changes, the saved OpAMP
   config is not used either.

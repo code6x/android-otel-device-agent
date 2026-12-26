@@ -149,6 +149,21 @@ class LayersTest {
         assertHeaders(listOf("Low"), false, load(a, none, a.copy(third = emptyList())))
     }
 
+    @Test fun headers_doNotFollowAnotherHostHeaderOrHostSpelling() {
+        fun headers(first: String, second: String) =
+            Layers.merge(listOf(Source.LOCAL_FILE to first, Source.MANAGED to second), null).config.exporter.headers
+        // A proxy can choose the server by the Host header.
+        assertEquals(
+            mapOf("host" to "b.example"),
+            headers("""{"exporter": {"endpoint": "https://a.example/", "headers": {"X-Token": "secret"}}}""", """{"exporter": {"headers": {"host": "b.example"}}}"""),
+        )
+        // Android and OkHttp read some host names in a different way; such a name is a server of its own.
+        assertEquals(
+            emptyMap<String, String>(),
+            headers("""{"exporter": {"endpoint": "https://xn--fa-hia.example/", "headers": {"X-Token": "secret"}}}""", """{"exporter": {"endpoint": "https://fa\u00df.example/"}}"""),
+        )
+    }
+
     @Test fun headers_anEndpointWithoutAHostDoesNotCrash() {
         for (url in listOf("http://", "https://:443", "http://[", "http://%", "x")) {
             val over = Source.MANAGED to JSONObject(mapOf("exporter" to mapOf("endpoint" to url))).toString()

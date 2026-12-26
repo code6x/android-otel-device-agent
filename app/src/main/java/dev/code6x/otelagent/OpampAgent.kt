@@ -15,6 +15,7 @@ import io.opentelemetry.opamp.client.internal.request.service.WebSocketRequestSe
 import io.opentelemetry.opamp.client.internal.response.MessageData
 import io.opentelemetry.opamp.client.internal.state.State
 import io.opentelemetry.opamp.client.request.service.RequestService
+import okhttp3.OkHttpClient
 import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import opamp.proto.AgentConfigFile
@@ -53,10 +54,12 @@ class OpampAgent(
 
     fun start() {
         val delay = PeriodicDelay.ofFixedDuration(Duration.ofSeconds(30))
+        // No redirects: the config is kept for this endpoint, so it must come from this server.
+        val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
         val service: RequestService = if (endpoint.startsWith("ws")) {
-            WebSocketRequestService.create(OkHttpWebSocket.create(endpoint), delay)
+            WebSocketRequestService.create(OkHttpWebSocket.create(endpoint, http), delay)
         } else {
-            HttpRequestService.create(OkHttpSender.create(endpoint), delay, delay)
+            HttpRequestService.create(OkHttpSender.create(endpoint, http), delay, delay)
         }
         val c = OpampClient.builder()
             .setRequestService(service)
@@ -79,7 +82,11 @@ class OpampAgent(
         Log.i(TAG, "OpAMP client started, last config hash ${hash.ifEmpty { "none" }}")
     }
 
+    /** After [stop], a last answer of this server can still come. The next client may already run. */
+    @Volatile private var stopped = false
+
     fun stop() {
+        stopped = true
         try {
             client?.close()
         } catch (e: Exception) {
@@ -89,12 +96,12 @@ class OpampAgent(
         Log.i(TAG, "OpAMP client stopped")
     }
 
-    /** The last offer was refused; after a change of the other layers it may work. */
-    @Volatile private var lastRefused = false
-
-    /** The config in use changed: report it, and check a refused offer again with the next message. */
+    /**
+     * The config in use changed: report it. An offer that is not in use (refused before, or the
+     * saved one that the other layers refuse now) is checked again with the next message.
+     */
     fun configChanged() {
-        if (lastRefused) lastSeen = ""
+        lastSeen = store.opampHash(endpoint)
         effective.notifyUpdate()
     }
 
@@ -122,26 +129,28 @@ class OpampAgent(
 
     private inner class Callbacks : OpampClient.Callbacks {
         override fun onConnect(client: OpampClient) {
+            if (stopped) return
             AgentState.opampStatus = "connected"
             Log.i(TAG, "OpAMP connected")
         }
 
         override fun onConnectFailed(client: OpampClient, throwable: Throwable?) {
+            if (stopped) return
             AgentState.opampStatus = "connect failed: ${throwable?.javaClass?.simpleName}: ${Endpoints.safeText("${throwable?.message}")}"
             Log.w(TAG, "OpAMP ${AgentState.opampStatus}")
         }
 
         override fun onErrorResponse(client: OpampClient, error: ServerErrorResponse) {
-            Log.w(TAG, "OpAMP server error: ${error.error_message}")
+            Log.w(TAG, "OpAMP server error: ${Endpoints.safeText(error.error_message)}")
         }
 
         override fun onMessage(client: OpampClient, data: MessageData) {
+            if (stopped) return
             val remote = data.remoteConfig ?: return
             val hash = remote.config_hash.hex()
             // The server offers the same config again on each poll: handle each hash once.
             if (hash == lastSeen) return
             lastSeen = hash
-            lastRefused = false
             val files = remote.config?.config_map.orEmpty()
             val body = files[""]?.body?.utf8() ?: files.values.singleOrNull()?.body?.utf8()
             val result = when {
@@ -165,7 +174,6 @@ class OpampAgent(
                     onApplied()
                 }
                 is RemoteResult.Refused -> {
-                    lastRefused = true
                     client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, result.reason))
                     AgentState.opampStatus = "connected; config $hash refused: ${result.reason}"
                     Log.w(TAG, "OpAMP config refused, hash $hash: ${result.reason}; the last good config stays")

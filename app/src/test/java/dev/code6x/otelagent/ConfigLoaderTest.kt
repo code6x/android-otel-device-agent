@@ -147,6 +147,19 @@ class ConfigLoaderTest {
         assertRejected("""{"buffer": {"max_bytes": 10}}""", "buffer > max_bytes")
     }
 
+    @Test fun deepNestingIsRejectedAndDoesNotOverflowTheStack() {
+        val deep = "[".repeat(30_000) + "0" + "]".repeat(30_000)
+        // The JVM's JSON parser has a limit of its own; Android's does not, and overflows the stack.
+        assertRejected("""{"exporter": {"headers": {"Authorization": $deep}}}""", ConfigLoader.BAD_JSON)
+        assertEquals("x", ConfigLoader.parsing { "x" })
+        try {
+            ConfigLoader.parsing { throw StackOverflowError() }
+            throw AssertionError("not rejected")
+        } catch (e: ConfigException) {
+            assertEquals(ConfigLoader.BAD_JSON, e.message)
+        }
+    }
+
     @Test fun badResourceAttributeNamesAreRejected() {
         fun doc(name: String) = """{"resource": {"attributes": {${JSONObject.quote(name)}: "x"}}}"""
         for (name in listOf("", "café", "a\nb", "a\u007f", "a".repeat(256))) {
@@ -166,21 +179,32 @@ class ConfigLoaderTest {
         } catch (e: ConfigException) {
             e.message!!
         }
-        for (value in listOf("secret\n", "secret\r\nX-Other: 1", "\tsecret", "secret\u0000", "secret\u007f", "secreté")) {
+        for (value in listOf("secret\n\n", "secret\r\nX-Other: 1", "secret\u0000", "secret\u007f")) {
             val m = message(doc("X-Token", value))
             assertTrue(m, m.contains("exporter > headers > X-Token"))
             assertFalse(m, m.contains("secret"))
         }
-        for (name in listOf("", "X Token", "X-Token:", "X-Tokén", "X\nToken", "(X)")) {
+        for (name in listOf("", "X Token", "X-Token:", "X-Tokén", "X\nToken", "(X)", "X-Android-Protocols", "x-android-transports")) {
             assertTrue(name, message(doc(name, "v")).contains("not a valid HTTP header name"))
         }
         // A whole header line as the name: the part after the name is the value.
         val m = message(doc("Authorization: Bearer secret", ""))
         assertTrue(m, m.contains("Authorization"))
         assertFalse(m, m.contains("secret"))
+        // The same with a value of a wrong type, a list or an object.
+        for (value in listOf("false", "[1]", """{"a": {"b": 1}}""")) {
+            val json = """{"exporter": {"headers": {"Authorization: Bearer secret": $value}}}"""
+            val text = try { local(json).warnings.joinToString() } catch (e: ConfigException) { e.message!! }
+            assertFalse(text, text.contains("secret"))
+        }
 
-        val ok = mapOf("Authorization" to "Basic dXNlcjpwYXNz==", "x_a.b~1" to " !~", "X-Empty" to "")
+        // v0.1.0 and Android take a tab and text that is not ASCII, so an update must not refuse them.
+        val ok = mapOf("Authorization" to "Basic dXNlcjpwYXNz==", "x_a.b~1" to " !~", "X-Empty" to "", "X-Label" to "caf\u00e9\t1")
         assertEquals(ok, local(JSONObject(mapOf("exporter" to mapOf("headers" to ok))).toString()).config.exporter.headers)
+        // A token read from a file often ends with a line break; Android removes it when sending.
+        for (end in listOf("\n", "\r\n")) {
+            assertEquals(mapOf("X-Token" to "abc"), local(doc("X-Token", "abc$end")).config.exporter.headers)
+        }
     }
 
     /** Android's JSON parser puts the whole input in its message, so none of its text is used. */

@@ -1,6 +1,5 @@
 package dev.code6x.otelagent.config
 
-import org.json.JSONException
 import org.json.JSONObject
 
 /** What to do with a config document from the OpAMP server. */
@@ -82,9 +81,9 @@ object Layers {
     fun managedToJson(r: Map<String, Any?>): String? {
         val doc = when (val j = r[KEY_CONFIG_JSON]) {
             is String -> if (j.isBlank()) JSONObject() else try {
-                JSONObject(j)
-            } catch (_: JSONException) {
-                throw ConfigException("$KEY_CONFIG_JSON: ${ConfigLoader.BAD_JSON}")
+                ConfigLoader.parsing { JSONObject(j) }
+            } catch (e: ConfigException) {
+                throw ConfigException("$KEY_CONFIG_JSON: ${e.message}")
             }
             else -> JSONObject()
         }
@@ -103,6 +102,6 @@ object Layers {
             obj(doc, "opamp").put("enabled", on)
         }
         text(KEY_OPAMP_ENDPOINT)?.let { obj(doc, "opamp").put("endpoint", it) }
-        return if (doc.length() == 0) null else doc.toString()
+        return if (doc.length() == 0) null else ConfigLoader.parsing { doc.toString() }
     }
 }
