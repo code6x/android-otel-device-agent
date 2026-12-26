@@ -402,7 +402,9 @@ class AgentService : Service() {
             if (holdLock.isHeld) holdLock.release()
             AgentState.timerMode = "does not wake the CPU (timer)"
         }
-        handler.postDelayed(tickRunnable, delay)
+        // This timer stands still while the CPU sleeps, the due times do not. So it looks again after
+        // a minute awake at most: a long interval would else take hours on a phone that sleeps.
+        handler.postDelayed(tickRunnable, minOf(delay, 60_000))
     }
 
     private fun canExact(): Boolean =
