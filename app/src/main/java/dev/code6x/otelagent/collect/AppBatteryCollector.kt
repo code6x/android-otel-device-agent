@@ -4,7 +4,7 @@ import java.io.IOException
 
 /**
  * Battery charge that each configured app used since Android last reset its battery statistics, as
- * Android estimates it (`dumpsys batterystats -c`). It counts only while the phone is on battery.
+ * Android estimates it (`dumpsys batterystats -c android`).
  */
 class AppBatteryCollector(private val shell: Shell, private val packages: () -> List<String>) : Collector {
     override val name = NAME
@@ -13,8 +13,8 @@ class AppBatteryCollector(private val shell: Shell, private val packages: () -> 
         val pkgs = packages().distinct()
         if (pkgs.isEmpty()) return emptyList()
         val used = shell.read(ShellCommand.BATTERY_USAGE) { parse(it, pkgs.toSet()) }
-        // A gauge, not a counter: Android divides the use of the radio between the apps again and
-        // again, so the value of an app can also go down.
+        // A gauge, not a counter: Android divides the use of the radio and the screen between the apps
+        // again and again, so the value of an app can also go down.
         return pkgs.mapNotNull { pkg ->
             used[pkg]?.let { Reading(Metrics.APP_BATTERY_USAGE, it / 1000, mapOf("app.package" to pkg)) }
         }
@@ -28,7 +28,7 @@ class AppBatteryCollector(private val shell: Shell, private val packages: () -> 
 
         /**
          * mAh by package, for those of [packages] that are in the statistics. Reads these lines
-         * (after them come more fields); the other 60,000 are history and details:
+         * (after them come more fields); the others are details:
          *
          *     9,0,i,uid,10290,com.example.a            the app with this id is this package
          *     9,0,l,bt,0,93607657,...                  the head of the statistics
@@ -39,7 +39,7 @@ class AppBatteryCollector(private val shell: Shell, private val packages: () -> 
             val used = mutableMapOf<Int, Double>()
             var head = false
             for (line in lines) {
-                if (line.startsWith("*** SERVICE") && "DUMP TIMEOUT" in line) throw IOException("the output is cut")
+                ShellParsers.checkNotCut(line)
                 if (",uid," !in line && ",l,bt," !in line) continue
                 val f = line.trim().split(',')
                 if (f.size < 6) continue

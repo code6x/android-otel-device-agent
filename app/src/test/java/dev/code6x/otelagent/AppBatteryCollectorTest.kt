@@ -49,7 +49,7 @@ class AppBatteryCollectorTest {
     }
 
     @Test fun outputThatIsNotCompleteIsAnError() {
-        for (text in listOf("", "9,0,i,uid,10290,com.example.a", "$head\n*** SERVICE 'batterystats' DUMP TIMEOUT (25000ms) EXPIRED ***")) {
+        for (text in listOf("", "9,0,i,uid,10290,com.example.a", "$head\n*** SERVICE 'batterystats' DUMP TIMEOUT (25000ms) EXPIRED ***", "$head\nException occurred while dumping:\njava.lang.IllegalStateException")) {
             assertThrows(IOException::class.java) { parse(text, "com.example.a") }
         }
     }
@@ -67,6 +67,7 @@ class AppBatteryCollectorTest {
         val collector = AppBatteryCollector(shell) { list }
         // No start time: a gauge.
         assertEquals(listOf(Reading(Metrics.APP_BATTERY_USAGE, 1.5, mapOf("app.package" to "com.example.a"))), collector.collect())
+        assertEquals("A.h", Metrics.APP_BATTERY_USAGE.unit)
         assertEquals(listOf(ShellCommand.BATTERY_USAGE), commands)
         list = emptyList()
         assertTrue(collector.collect().isEmpty())

@@ -107,7 +107,7 @@ class AppExitsCollectorTest {
 
     @Test fun outputThatIsNotCompleteIsAnError() {
         assertTrue(parse(header, clock).isEmpty())
-        for (text in listOf("", "Bad activity command, or no activities match: exit-info", block("com.example.a") + "\n*** SERVICE 'activity' DUMP TIMEOUT (10000ms) EXPIRED ***")) {
+        for (text in listOf("", "Bad activity command, or no activities match: exit-info", block("com.example.a") + "\n*** SERVICE 'activity' DUMP TIMEOUT (10000ms) EXPIRED ***", header + "Exception occurred while dumping:")) {
             assertThrows(IOException::class.java) { parse(text, "com.example.a") }
         }
     }

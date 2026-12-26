@@ -290,16 +290,22 @@ all the time, or needs more and more memory.
 ### Collector `app_battery`
 
 Needs `collectors.app_battery.packages`. It tells which app drains the battery.
-Default interval: 900 seconds, because the command reads all battery statistics.
+Default interval: 900 seconds, because the value changes slowly and the command
+asks for the use of all apps.
 
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
-| `device.app.battery.usage` | gauge | `A.h` | `app.package`: the package name from the config | Shell command `dumpsys -t 25 batterystats -c`, lines `pwi,uid` (mAh, divided by 1,000) and `i,uid` | | Battery charge that the app used since Android last reset its statistics, most of the time at the last full charge. An estimate of Android from a power model of the phone |
+| `device.app.battery.usage` | gauge | `A.h` | `app.package`: the package name from the config | Shell command `dumpsys -t 25 batterystats -c android`, lines `pwi,uid` (mAh, divided by 1,000) and `i,uid` | | Battery charge that the app used since Android last reset its statistics, most of the time when the phone left the charger almost full. An estimate of Android from a power model of the phone |
 
-- Android counts only while the phone is on battery. On a phone that is always
-  on a charger the value stays almost 0.
+- Older Android versions count only while the phone is on battery: on a phone
+  that is always on a charger the value stays almost 0. Android 16, and newer
+  builds of Android 15, count on the charger too.
+- The value can be a little old: Android decides when it calculates it again.
+- From Android 13 on, the use of the screen counts for the app in front. Before,
+  it is not in the value. So do not compare phones with an older and a newer
+  Android.
 - It is a gauge: at a reset it falls to 0, and because Android divides the use
-  of the radio between the apps, it can also go down a little.
+  of the radio and the screen between the apps, it can also go down.
 - Not sent when the app is not in the statistics, for example when it did not run
   or is not installed.
 - Some system packages share one id, and Android knows only the use of the id. So

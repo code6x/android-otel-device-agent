@@ -520,7 +520,7 @@ Without both, the other collectors work as before.
 | `thermal_sensors` | temperature of each sensor | `dumpsys thermalservice` |
 | `app_exits` | for each package in `collectors.app_exits.packages`: a counter of its ends by reason, and one log record for each end (`device.app.exit`). Android 11+ | `dumpsys activity exit-info` |
 | `app_usage` | for each package in `collectors.app_usage.packages`: a counter of its CPU time, and its memory | `ps -A -o PID,TIME+,RSS,NAME` |
-| `app_battery` | for each package in `collectors.app_battery.packages`: the battery charge it used since Android last reset its statistics | `dumpsys -t 25 batterystats -c` |
+| `app_battery` | for each package in `collectors.app_battery.packages`: the battery charge it used since Android last reset its statistics | `dumpsys -t 25 batterystats -c android` |
 
 Log records go to `exporter.logs_endpoint`; when it is empty, they are not sent.
 When the `batterystats` dump fails 3 times for one gap (time-out or error), that gap is dropped.
