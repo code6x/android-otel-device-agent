@@ -401,6 +401,8 @@ class AgentService : Service() {
     private fun tick() {
         handler.removeCallbacks(tickRunnable)
         val now = SystemClock.elapsedRealtime()
+        // This clock stands still when the phone sleeps.
+        val busy = SystemClock.uptimeMillis()
         val wall = System.currentTimeMillis()
         val phone = BatteryCollector.power(this)
         checkSave(phone, now, wall)
@@ -470,7 +472,9 @@ class AgentService : Service() {
         }
         // Keep the CPU awake for the send too, if this tick came by alarm.
         sends.request(awake = tickLock.isHeld)
-        schedule(plan.nextDelay(now, intervals()), wake || plan.waits)
+        // From the time now: the readings, most of all those of shell collectors, can take seconds.
+        val delay = plan.nextDelay(SystemClock.elapsedRealtime(), intervals(), tookMs = SystemClock.uptimeMillis() - busy)
+        schedule(delay, wake || plan.waits)
         if (tickLock.isHeld) tickLock.release()
     }
 

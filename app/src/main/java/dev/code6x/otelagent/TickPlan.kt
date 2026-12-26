@@ -79,15 +79,20 @@ class TickPlan {
         return due + more
     }
 
-    /** Milliseconds to the next tick, or null when there is nothing to do. */
-    fun nextDelay(now: Long, intervals: Map<String, Int>): Long? {
+    /**
+     * Milliseconds from [now] to the next tick, or null when there is nothing to do. [tookMs]: how long this
+     * tick was busy, without sleep. The pause is at least as long (a minute at most), so collectors that need longer than their
+     * interval do not keep the phone busy all the time.
+     */
+    fun nextDelay(now: Long, intervals: Map<String, Int>, tookMs: Long = 0): Long? {
         val times = intervals.keys.map { nextDue[it] ?: now } + listOfNotNull(plugDue.takeIf { BATTERY in intervals }, saveDue)
-        return times.minOrNull()?.let { maxOf(0L, it - now) }
+        return times.minOrNull()?.let { maxOf(minOf(tookMs, PAUSE_MS), it - now) }
     }
 
     companion object {
         const val SLACK_MS = 2000L
         const val GAP_MS = 30_000L
+        private const val PAUSE_MS = 60_000L
         private const val BATTERY = "battery"
     }
 }
