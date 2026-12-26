@@ -143,7 +143,7 @@ class RootShell(
         check()
         val s = synchronized(this) { session } ?: throw ShellNotAvailable("root: ${state.text}")
         try {
-            return s.run(cmd.args[0], cmd.args.joinToString(" "), timeoutMs(cmd), parse)
+            return s.run(cmd.args[0], cmd.args.joinToString(" "), timeoutMs(cmd), cmd.exitCodes, parse)
         } catch (e: Broken) {
             synchronized(this) { if (session === s) end(s) }
             throw e
@@ -179,7 +179,7 @@ class RootShell(
             process?.destroyForcibly()
         }
 
-        fun <T> run(name: String, command: String, timeoutMs: Long, parse: (Sequence<String>) -> T): T {
+        fun <T> run(name: String, command: String, timeoutMs: Long, exitCodes: IntRange = 0..0, parse: (Sequence<String>) -> T): T {
             // Random and new for each command, so no output can look like the end line.
             val end = UUID.randomUUID().toString()
             val done = CompletableFuture<Pair<Int, Result<T>>>()
@@ -215,7 +215,7 @@ class RootShell(
                 throw Broken("$name: the root shell stopped")
             }
             val value = result.getOrElse { throw IOException("$name: output not read: $it", it) }
-            if (code != 0) throw IOException("$name: exit code $code")
+            if (code !in exitCodes) throw IOException("$name: exit code $code")
             return value
         }
     }

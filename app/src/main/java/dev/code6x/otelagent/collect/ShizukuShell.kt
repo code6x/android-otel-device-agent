@@ -76,7 +76,7 @@ object ShizukuShell : Shell {
             }
             val r = result!!.getOrElse { throw IOException("$name: output not read: $it", it) }
             val code = process.exitValue()
-            if (code != 0) throw IOException("$name: exit code $code")
+            if (code !in cmd.exitCodes) throw IOException("$name: exit code $code")
             return r
         } finally {
             try {

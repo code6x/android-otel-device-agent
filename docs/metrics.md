@@ -211,8 +211,9 @@ Default: on. Reads `PowerManager`.
 
 ## Shell collectors
 
-These seven collectors run shell commands, through Shizuku or as root
-(`shell.access`). They are **off by default**. Setup: see
+These ten collectors run shell commands, through Shizuku or as root
+(`shell.access`). `storage_health`, `thermal_zones` and `charger` work only as
+root. They are all **off by default**. Setup: see
 [Shell collectors](../README.md#shell-collectors-optional).
 If Shizuku or root is not ready, the collector sends nothing.
 
@@ -311,6 +312,49 @@ asks for the use of all apps.
 - Some system packages share one id, and Android knows only the use of the id. So
   each of them shows the use of all.
 - The same app in a second user or a work profile counts too.
+
+### Collector `storage_health`
+
+Only with root. Default interval: 3600 seconds, because the values change in months.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.storage.life_used` | gauge | `1` | `device.storage.life_estimate`: `a`, `b` | UFS: `life_time_estimation_a` and `life_time_estimation_b` in the folder `health_descriptor` of the chip. eMMC: `/sys/block/mmcblk0/device/life_time` | | Used part of the expected life time, as the chip estimates it, in steps of 0.1: 0.1 is up to 10 % used, 1.0 is 90 to 100 %, 1.1 is more than expected. The chip has two estimates, for two kinds of memory in it; the maker decides which is which |
+| `device.storage.reserve` | gauge | `1` | `device.storage.reserve.state`: `normal`, `warning`, `urgent` | UFS: `eol_info` in the same folder. eMMC: `/sys/block/mmcblk0/device/pre_eol_info` | | 1 for the current state of the reserved blocks, which replace worn blocks, 0 for the others. `warning`: 80 % of them are used. `urgent`: the storage is near its end |
+
+- A value that the chip does not give (`0x00`) is not sent.
+- A phone without these files sends nothing. This is not an error.
+
+### Collector `thermal_zones`
+
+Only with root. One point for each thermal zone of the kernel.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.thermal.zone.temperature` | gauge | `Cel` | `device.thermal.sensor`: name of the zone (`type`); `device.thermal.zone`: its number | `/sys/class/thermal/thermal_zone*/type` and `temp` (thousandths of °C, divided by 1,000) | | Temperature of each zone |
+
+- A phone can have 30 to 100 zones, so this makes many series. The collector
+  `thermal_sensors` has only the sensors that Android shows, and needs no root.
+- The names are from the maker of the phone. Two zones can have the same name.
+  The numbers can change after an update of the phone.
+- Values below -100 °C and above 200 °C are not sent: drivers use them for a
+  sensor that is off or missing.
+- On some phones a few zones are not a temperature, but for example the battery
+  level or a voltage. Their name tells it.
+
+### Collector `charger`
+
+Only with root. One point for each power source that is connected (`online` is
+not 0). The battery itself is left out: see the collector `battery`.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.charger.voltage` | gauge | `V` | `device.charger.name`: name of the power source in the kernel; `device.charger.type`: the USB type in use, for example `SDP` (computer), `DCP` (charger), `PD`, or if it is not known the type of the source: `USB`, `Mains`, `Wireless` | `/sys/class/power_supply/*/voltage_now` (µV, divided by 1,000,000); `type`, `online`, `usb_type` | | Voltage of the power source |
+| `device.charger.current` | gauge | `A` | the same | `/sys/class/power_supply/*/current_now` (µA, divided by 1,000,000) | | Current of the power source |
+
+- Which files there are depends on the driver. One that is missing is not sent.
+- The units are those of the kernel's documentation. Some drivers use others (mV,
+  mA): then the values are 1,000 times too small.
 
 ### Collector `batterystats`
 
