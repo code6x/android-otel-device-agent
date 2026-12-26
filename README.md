@@ -553,17 +553,19 @@ The shell user cannot read `/sys/class/power_supply` on some phones (HyperOS 2:
 ### Root
 
 On a rooted phone the app can run the same commands with `su`. Then nobody has
-to start Shizuku after a boot. This is **not tested on a real rooted phone yet**,
-only with scripts in place of `su`.
+to start Shizuku after a boot. This is tested with Magisk on an emulator, but
+**not on a real rooted phone yet**, and not with KernelSU and APatch.
 
 1. Turn on the collectors you want, as for Shizuku.
 2. Open this app. In the setup list, press **Shell access: shizuku (change)** and
    choose `root` or `auto`. Or set `"shell": {"access": "root"}` in the local
    config. Managed configurations and OpAMP cannot set it.
-3. Allow root when your root manager (Magisk, KernelSU, APatch) asks. Some do not
-   ask: then allow this app in the root manager, and press **Ask for root**.
-   Magisk waits only some seconds: if you miss its question, it saves a refusal
-   and does not ask again. Then do the same.
+3. Allow this app in your root manager:
+   - **Magisk 31.1 or newer, KernelSU and APatch** do not ask. Allow the app there
+     (Magisk: **Superuser**, **+**), then press **Ask for root** in this app.
+   - **Older Magisk** asks. It waits only some seconds: if you miss the question,
+     it saves a refusal and does not ask again. Then allow the app in its
+     **Superuser** list, and press **Ask for root**.
 
 `root` uses only root. `auto` uses Shizuku until root is given, and then root.
 
