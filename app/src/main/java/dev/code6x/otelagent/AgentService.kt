@@ -64,7 +64,7 @@ import java.util.concurrent.TimeUnit
  * - waking: an exact alarm (setExactAndAllowWhileIdle) and a short wake lock for each tick;
  *   without the exact-alarm permission, a partial wake lock held between ticks instead.
  * - not waking: a Handler timer; it stops while the CPU sleeps, so readings may come late.
- *   No alarm and no wake lock then.
+ *   No alarm and no wake lock then, but for the reading after a plug or unplug.
  * In battery save mode ([BatterySave]) other values are in use: see [effective]. The readings at its
  * start and end take the short wake lock in any case.
  */
@@ -115,8 +115,13 @@ class AgentService : Service() {
                 Intent.ACTION_POWER_DISCONNECTED -> false
                 else -> null // Battery Saver went on or off.
             }
+            // On battery the phone can fall asleep at once, and the receiver would not know of the unplug for hours.
+            if (charging != null) lockForSend()
             handler.post {
-                if (charging != null) awaitCharging(charging)
+                if (charging != null) {
+                    awaitCharging(charging)
+                    plan.plugChanged(SystemClock.elapsedRealtime())
+                }
                 tick()
             }
         }
@@ -370,6 +375,8 @@ class AgentService : Service() {
         val wall = System.currentTimeMillis()
         val phone = BatteryCollector.power(this)
         checkSave(phone, wall)
+        // Again here: another tick may have released it, or a timer started this one.
+        if (plan.plugWaits) lockForSend()
         val wake = effective.wakePolicy.wakes(phone.charging)
         val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
         // Not in a tick after onDestroy: nothing would close the root shell then.
@@ -434,7 +441,7 @@ class AgentService : Service() {
         }
         // Keep the CPU awake for the send too, if this tick came by alarm.
         sends.request(awake = tickLock.isHeld)
-        schedule(plan.nextDelay(now, intervals()), wake)
+        schedule(plan.nextDelay(now, intervals()), wake || plan.plugWaits)
         if (tickLock.isHeld) tickLock.release()
     }
 
