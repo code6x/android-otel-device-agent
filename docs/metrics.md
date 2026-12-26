@@ -242,6 +242,25 @@ seen near this place, and the phone can be up to `min_distance` farther away tha
 On Android 12+, while the phone sleeps and does not move, Android can give the last position again
 with a new time.
 
+## Collector `environment`
+
+Default: off. Reads the sensors of the phone with `SensorManager`. It needs no permission. Each sensor is on only until
+its first value, for one second at most, and off again until the next reading. For this time the app keeps the CPU awake.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.environment.illuminance` | gauge | `lx` | none | `Sensor.TYPE_LIGHT` | | Light on the front of the phone: under 10 is a dark room, 100 to 500 a lit one, over 10000 is daylight outside |
+| `device.environment.pressure` | gauge | `hPa` | none | `Sensor.TYPE_PRESSURE` | | Air pressure at the place of the phone, not calculated for sea level |
+| `device.environment.temperature` | gauge | `Cel` | none | `Sensor.TYPE_AMBIENT_TEMPERATURE` | | Temperature of the air. Few phones have this sensor. For the battery see `device.battery.temperature` |
+| `device.environment.humidity` | gauge | `1` | none | `Sensor.TYPE_RELATIVE_HUMIDITY` | | Relative humidity, 0 to 1. Few phones have this sensor |
+
+A sensor that the phone does not have, or that gives no value in this second, has no point. When there is none
+at all, the app screen says so. A sensor without a value in three readings in a row is asked again only an hour
+later, or after a change of the config.
+
+The pressure is in `hPa`, as in weather reports, and not in `Pa`. OpenTelemetry has `hw.host.ambient_temperature`: it is
+for the air around a server, so the name here is another one.
+
 ## Shell collectors
 
 These ten collectors run shell commands, through Shizuku or as root
