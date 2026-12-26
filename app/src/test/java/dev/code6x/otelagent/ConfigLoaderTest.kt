@@ -1,8 +1,10 @@
 package dev.code6x.otelagent
 
+import dev.code6x.otelagent.config.BatterySaveConfig
 import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.CurrentUnit
+import dev.code6x.otelagent.config.SavePolicy
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.WakePolicy
@@ -31,6 +33,7 @@ class ConfigLoaderTest {
     @Test fun defaults() {
         val c = ConfigLoader.load(emptyList()).config
         assertEquals(WakePolicy.WHEN_CHARGING, c.wakePolicy)
+        assertEquals(BatterySaveConfig(SavePolicy.AUTO, 20, 900, WakePolicy.NEVER), c.batterySave)
         assertEquals("", c.exporter.endpoint)
         assertEquals("http/protobuf", c.exporter.protocol)
         assertEquals(10, c.exporter.timeoutSeconds)
@@ -108,6 +111,31 @@ class ConfigLoaderTest {
         assertEquals(WakePolicy.WHEN_CHARGING, local("""{"wake_policy": "when_charging"}""").config.wakePolicy)
         assertEquals(WakePolicy.ALWAYS, local("""{"wake_policy": "always"}""").config.wakePolicy)
         assertRejected("""{"wake_policy": "sometimes"}""", "wake_policy")
+    }
+
+    @Test fun batterySaveValues() {
+        fun save(json: String) = local("""{"battery_save": $json}""").also { assertTrue(it.warnings.isEmpty()) }.config.batterySave
+        assertEquals(
+            BatterySaveConfig(SavePolicy.ALWAYS, 0, 10, WakePolicy.ALWAYS),
+            save("""{"policy": "always", "level": 0, "interval": 10, "wake_policy": "always"}"""),
+        )
+        assertEquals(
+            BatterySaveConfig(SavePolicy.NEVER, 99, 86400, WakePolicy.WHEN_CHARGING),
+            save("""{"policy": "never", "level": 99, "interval": 86400, "wake_policy": "when_charging"}"""),
+        )
+        // A key that is not set keeps its default.
+        assertEquals(BatterySaveConfig(SavePolicy.AUTO, 30, 900, WakePolicy.NEVER), save("""{"level": 30}"""))
+        for ((json, message) in listOf(
+            """{"policy": "on"}""" to "battery_save > policy: must be one of auto, never, always",
+            """{"level": -1}""" to "battery_save > level: must be from 0 to 99",
+            """{"level": 100}""" to "battery_save > level: must be from 0 to 99",
+            """{"level": "20"}""" to "battery_save > level: must be a number",
+            """{"interval": 9}""" to "battery_save > interval: must be from 10 to 86400",
+            """{"interval": 86401}""" to "battery_save > interval: must be from 10 to 86400",
+            """{"wake_policy": "auto"}""" to "battery_save > wake_policy: must be one of never, when_charging, always",
+        )) {
+            assertRejected("""{"battery_save": $json}""", message)
+        }
     }
 
     @Test fun compressionValues() {

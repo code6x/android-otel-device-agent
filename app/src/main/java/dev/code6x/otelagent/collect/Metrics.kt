@@ -60,6 +60,7 @@ object Metrics {
     val AGENT_QUEUE_SIZE = MetricDef("device.agent.queue.size", "By", "Bytes waiting in the disk queue")
     val AGENT_QUEUE_DROPPED = MetricDef("device.agent.queue.dropped", "{file}", "Queue files dropped (size cap, max age, or refused by the receiver) since the service started")
     val AGENT_WAKE = MetricDef("device.agent.wake", "1", "1 when the timer wakes the CPU for readings (wake_policy)")
+    val AGENT_BATTERY_SAVE = MetricDef("device.agent.battery_save", "1", "1 when battery save mode is on: longer intervals (battery_save)")
     val AGENT_SHIZUKU = MetricDef("device.agent.shizuku", "1", "1 for the current Shizuku state, 0 for the others; sent when a Shizuku collector is on")
 
     val ALL = listOf(
@@ -72,7 +73,7 @@ object Metrics {
         MEMORY_LIMIT, MEMORY_USAGE, MEMORY_LOW, FS_LIMIT, FS_USAGE,
         THERMAL_STATUS, THERMAL_HEADROOM,
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE,
-        AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED, AGENT_WAKE, AGENT_SHIZUKU,
+        AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU,
     )
 }
 

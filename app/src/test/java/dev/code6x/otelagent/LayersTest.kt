@@ -1,11 +1,13 @@
 package dev.code6x.otelagent
 
+import dev.code6x.otelagent.config.BatterySaveConfig
 import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.Layers
 import dev.code6x.otelagent.config.LoadedConfig
 import dev.code6x.otelagent.config.RemoteResult
+import dev.code6x.otelagent.config.SavePolicy
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.WakePolicy
 import org.json.JSONObject
@@ -67,6 +69,41 @@ class LayersTest {
         check(Compression.GZIP, Source.LOCAL_FILE, bad)
         assertTrue(bad.warnings.any { it.startsWith("managed config not used: exporter > compression") })
         assertTrue(Layers.checkRemote(listOf(file), doc("zip")) is RemoteResult.Refused)
+    }
+
+    @Test fun batterySave_fromEveryLayer() {
+        val local = Source.LOCAL_FILE to """{"battery_save": {"policy": "never", "level": 10, "interval": 600, "wake_policy": "always"}}"""
+        val managed = Source.MANAGED to Layers.managedToJson(mapOf(
+            Layers.KEY_SAVE_POLICY to "always", Layers.KEY_SAVE_LEVEL to 30,
+            Layers.KEY_SAVE_INTERVAL to 1200, Layers.KEY_SAVE_WAKE_POLICY to "when_charging",
+        ))!!
+        val opamp = """{"battery_save": {"policy": "auto", "level": 40, "interval": 1800, "wake_policy": "never"}}"""
+        fun check(expected: BatterySaveConfig, from: Source, l: LoadedConfig) {
+            assertEquals(expected, l.config.batterySave)
+            for (key in listOf("policy", "level", "interval", "wake_policy")) assertEquals(from, source(l, "battery_save", key))
+        }
+        check(BatterySaveConfig(SavePolicy.NEVER, 10, 600, WakePolicy.ALWAYS), Source.LOCAL_FILE, Layers.merge(listOf(file, local), null))
+        check(BatterySaveConfig(SavePolicy.ALWAYS, 30, 1200, WakePolicy.WHEN_CHARGING), Source.MANAGED, Layers.merge(listOf(file, local, managed), null))
+        val all = Layers.merge(listOf(file, local, managed), opamp)
+        check(BatterySaveConfig(SavePolicy.AUTO, 40, 1800, WakePolicy.NEVER), Source.OPAMP, all)
+        // The server sees the values as they are set, not what save mode makes of the others.
+        val effective = JSONObject(ConfigLoader.effectiveJson(all.entries))
+        assertEquals(1800, effective.getJSONObject("battery_save").getInt("interval"))
+        assertEquals(60, effective.getJSONObject("collectors").getJSONObject("battery").getInt("interval"))
+    }
+
+    @Test fun batterySave_managedNotSet() {
+        // What an admin tool sends for keys it does not set.
+        val empty = mapOf(
+            Layers.KEY_SAVE_POLICY to "", Layers.KEY_SAVE_LEVEL to 0,
+            Layers.KEY_SAVE_INTERVAL to 0, Layers.KEY_SAVE_WAKE_POLICY to "",
+        )
+        assertNull(Layers.managedToJson(empty))
+        // Level 0 comes from config_json, and the 0 of the other key does not change it.
+        val json = Layers.managedToJson(empty + (Layers.KEY_CONFIG_JSON to """{"battery_save": {"level": 0}}"""))!!
+        val l = Layers.merge(listOf(file, Source.MANAGED to json), null)
+        assertEquals(BatterySaveConfig(SavePolicy.AUTO, 0, 900, WakePolicy.NEVER), l.config.batterySave)
+        assertEquals(Source.DEFAULT, source(l, "battery_save", "interval"))
     }
 
     @Test fun brokenRemote_isRefused() {

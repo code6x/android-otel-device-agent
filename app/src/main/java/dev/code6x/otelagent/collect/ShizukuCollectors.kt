@@ -57,8 +57,8 @@ class BootReasonCollector(private val context: Context) : Collector {
 }
 
 /**
- * After a boot, or a gap with no reading (more than 3 intervals, at least 5 min), sends one
- * log record: what `dumpsys batterystats --history` says about the battery in that time.
+ * After a boot, or a gap with no reading ([isGap]), sends one log record: what
+ * `dumpsys batterystats --history` says about the battery in that time.
  * A gap seen while Shizuku is not ready is kept and sent when Shizuku is ready.
  */
 class BatteryStatsCollector(private val context: Context, private val intervalSeconds: () -> Int) : Collector {
@@ -70,17 +70,19 @@ class BatteryStatsCollector(private val context: Context, private val intervalSe
         val nowMs = System.currentTimeMillis()
         val boot = BootCollector.read(context)
         val lastSeen = p.getLong("bs_last_seen", 0)
-        val gapMs = maxOf(3L * intervalSeconds() * 1000, 5 * 60_000L)
         val lastCount = if (p.contains("bs_boot_count")) p.getInt("bs_boot_count", 0) else null
         val lastBoot = if (p.contains("bs_boot_time")) p.getLong("bs_boot_time", 0) else null
         val newBoot = BootCollector.isNewBoot(lastCount, lastBoot, boot)
-        val gap = lastSeen > 0 && (newBoot || nowMs - lastSeen > gapMs)
+        // The interval of the last reading: at the end of battery save mode the present one is shorter.
+        val lastInterval = p.getInt("bs_interval", intervalSeconds())
+        val gap = lastSeen > 0 && (newBoot || isGap(lastSeen, nowMs, lastInterval))
         p.edit().apply {
             if (gap && !p.contains("bs_gap_from")) {
                 putLong("bs_gap_from", lastSeen)
                 putInt("bs_failures", 0)
             }
             putLong("bs_last_seen", nowMs)
+            putInt("bs_interval", intervalSeconds())
             if (boot.bootCount != null) putInt("bs_boot_count", boot.bootCount) else remove("bs_boot_count")
             putLong("bs_boot_time", boot.bootTimeS)
         }.apply()
@@ -112,6 +114,10 @@ class BatteryStatsCollector(private val context: Context, private val intervalSe
 
     companion object {
         private const val MAX_FAILURES = 3
+
+        /** No reading for more than 3 intervals, and at least 5 min. */
+        fun isGap(lastSeenMs: Long, nowMs: Long, intervalSeconds: Int): Boolean =
+            nowMs - lastSeenMs > maxOf(3L * intervalSeconds * 1000, 5 * 60_000L)
 
         private fun iso(ms: Long) =
             SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))

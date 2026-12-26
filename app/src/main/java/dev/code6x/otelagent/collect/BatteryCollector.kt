@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import dev.code6x.otelagent.config.CurrentUnit
 
 /** Raw values as Android gives them; null when the phone does not report one. */
@@ -21,6 +22,9 @@ data class BatterySnapshot(
     val chargeCounterMicroAh: Long?,
     val cycleCount: Int?,
 )
+
+/** What battery save mode looks at. [level] is in percent; null when it is not known (or there is no battery). */
+data class PhonePower(val charging: Boolean, val saver: Boolean, val level: Int?)
 
 class BatteryCollector(private val context: Context, private val currentUnit: () -> CurrentUnit) : Collector {
     override val name = "battery"
@@ -105,8 +109,28 @@ class BatteryCollector(private val context: Context, private val currentUnit: ()
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
 
         /** True when the phone is on any charger. */
-        fun isCharging(context: Context): Boolean =
-            (stickyIntent(context)?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        fun isCharging(context: Context): Boolean = isCharging(stickyIntent(context))
+
+        private fun isCharging(i: Intent?): Boolean = (i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+
+        /** The battery level in percent; null without a battery or a value. */
+        fun percent(present: Boolean, level: Int, scale: Int): Int? =
+            if (present && level >= 0 && scale > 0) level * 100 / scale else null
+
+        fun power(context: Context): PhonePower {
+            val i = stickyIntent(context)
+            return PhonePower(
+                charging = isCharging(i),
+                saver = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true,
+                level = i?.let {
+                    percent(
+                        it.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true),
+                        it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+                        it.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
+                    )
+                },
+            )
+        }
 
         fun read(context: Context): BatterySnapshot? {
             val i = stickyIntent(context) ?: return null

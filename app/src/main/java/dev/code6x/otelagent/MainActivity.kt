@@ -116,6 +116,7 @@ class MainActivity : Activity() {
                 .append("Turn battery optimisation off (setup checklist), or press Start.\n")
         }
         sb.append("Timer: ").append(AgentState.timerMode.ifEmpty { "-" }).append('\n')
+        sb.append("Battery save mode: ").append(if (running) AgentState.batterySave else "-").append('\n')
         sb.append("Endpoint: ").append(if (loaded.config.exporter.endpoint.isEmpty()) "not set (data stays in the queue)" else Endpoints.safe(loaded.config.exporter.endpoint)).append('\n')
         sb.append("OpAMP: ").append(if (!loaded.config.opamp.on) "off" else if (running) AgentState.opampStatus else "on, not running").append('\n')
         sb.append("Shizuku: ").append(if (running) AgentState.shizuku else "-").append('\n')
@@ -131,8 +132,9 @@ class MainActivity : Activity() {
         val bytes = AgentService.queueBytes()
         sb.append("Queue: ").append(if (files == null) "-" else "$files files, ${bytes!! / 1024} KiB").append('\n')
         sb.append("Last reading: ").append(time(AgentState.lastReadingMs)).append("\n\n")
+        val effective = AgentService.effectiveConfig() ?: loaded.config
         for (name in AgentConfig.COLLECTORS) {
-            val on = loaded.config.collector(name)
+            val on = effective.collector(name)
             sb.append(name).append(if (on.enabled) " (every ${on.intervalSeconds} s)" else " (off)")
             val st = AgentState.collectors[name]
             if (st == null) {
@@ -152,7 +154,7 @@ class MainActivity : Activity() {
         status.text = sb.toString()
 
         setupBox.removeAllViews()
-        for (item in Setup.items(this, loaded.config.wakePolicy)) {
+        for (item in Setup.items(this, loaded.config.mayWake)) {
             val mark = when (item.done) {
                 true -> "[ok] "
                 false -> "[ ! ] "

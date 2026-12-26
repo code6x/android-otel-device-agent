@@ -29,11 +29,13 @@ import dev.code6x.otelagent.collect.Collector
 import dev.code6x.otelagent.collect.Collectors
 import dev.code6x.otelagent.collect.ExitReasons
 import dev.code6x.otelagent.collect.LogEntry
+import dev.code6x.otelagent.collect.PhonePower
 import dev.code6x.otelagent.collect.ShizukuShell
 import dev.code6x.otelagent.collect.states
 import dev.code6x.otelagent.collect.Metrics
 import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.config.AgentConfig
+import dev.code6x.otelagent.config.BatterySaveConfig
 import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.ConfigStore
@@ -56,6 +58,8 @@ import java.util.concurrent.TimeUnit
  *   without the exact-alarm permission, a partial wake lock held between ticks instead.
  * - not waking: a Handler timer; it stops while the CPU sleeps, so readings may come late.
  *   No alarm and no wake lock then.
+ * In battery save mode ([BatterySave]) other values are in use: see [effective]. The readings at its
+ * start and end take the short wake lock in any case.
  */
 class AgentService : Service() {
     private lateinit var thread: HandlerThread
@@ -76,6 +80,16 @@ class AgentService : Service() {
     private lateinit var alarmIntent: PendingIntent
     private val plan = TickPlan()
 
+    /** Why battery save mode is on; null: it is off. Changed on the tick thread, read by the screen too. */
+    @Volatile private var saveReason: SaveReason? = null
+
+    /** The config of the last [checkSave]; only for the tick thread. */
+    private var saveConfig: BatterySaveConfig? = null
+
+    /** The config with the intervals and the wake policy that are in use now. */
+    private val effective: AgentConfig
+        get() = loaded.config.let { if (saveReason != null) it.inSaveMode() else it }
+
     /** The OpAMP client; null when OpAMP is off. Changed only on the tick thread. */
     @Volatile private var opamp: OpampAgent? = null
 
@@ -86,8 +100,15 @@ class AgentService : Service() {
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val charging = intent.action == Intent.ACTION_POWER_CONNECTED
-            handler.post { reschedule(charging) }
+            val charging = when (intent.action) {
+                Intent.ACTION_POWER_CONNECTED -> true
+                Intent.ACTION_POWER_DISCONNECTED -> false
+                else -> null // Battery Saver went on or off.
+            }
+            handler.post {
+                if (charging != null) awaitCharging(charging)
+                tick()
+            }
         }
     }
 
@@ -119,7 +140,7 @@ class AgentService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         store = ConfigStore(this)
-        collectors = Collectors.create(this) { loaded.config }
+        collectors = Collectors.create(this) { effective }
         val queueRoot = File(filesDir, "queue")
         metricQueue = FileQueue(File(queueRoot, "metrics"), 0, 0)
         logQueue = FileQueue(File(queueRoot, "logs"), 0, 0)
@@ -131,6 +152,7 @@ class AgentService : Service() {
         registerReceiver(powerReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         })
         registerReceiver(restrictionsReceiver, IntentFilter(Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED))
         try {
@@ -209,7 +231,7 @@ class AgentService : Service() {
         }
         plan.reset()
         Log.i(TAG, "config: endpoint ${if (cfg.exporter.endpoint.isEmpty()) "not set" else "set"}, " +
-            "wake_policy=${cfg.wakePolicy.key}, collectors on: " +
+            "wake_policy=${cfg.wakePolicy.key}, battery_save=${cfg.batterySave.policy.key}, collectors on: " +
             cfg.collectors.filter { it.value.enabled }.keys.joinToString() +
             ", OpAMP ${if (cfg.opamp.on) "on" else "off"}")
         updateOpamp()
@@ -245,14 +267,56 @@ class AgentService : Service() {
     }
 
     private fun intervals(): Map<String, Int> =
-        loaded.config.collectors.filter { it.value.enabled }.mapValues { it.value.intervalSeconds }
+        effective.collectors.filter { it.value.enabled }.mapValues { it.value.intervalSeconds }
+
+    /**
+     * Android tells that the charger came or went just before it updates the battery state, which
+     * the check and the reading need: with the old one, a reading would show the wrong power
+     * source until the next one. Waits at most 1 s; most times not at all.
+     */
+    private fun awaitCharging(charging: Boolean) {
+        repeat(20) {
+            if (BatteryCollector.isCharging(this) == charging) return
+            SystemClock.sleep(50)
+        }
+    }
+
+    /**
+     * Turns battery save mode on or off. At a change: a log record, and all collectors read in this
+     * tick. The state is kept, so a restart of the app is no change. The lock: as for [checkExits].
+     */
+    private fun checkSave(phone: PhonePower, wall: Long): Unit = synchronized(AgentService) {
+        val cfg = loaded.config.batterySave
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val last = SaveReason.parse(prefs.getString("battery_save", null))
+        val (on, change) = BatterySave.check(cfg, phone, last, saveConfig)
+        saveConfig = cfg
+        saveReason = on
+        AgentState.batterySave = BatterySave.text(on)
+        if (change != null) {
+            val l = BatterySave.log(on != null, change, phone.level, wall)
+            Log.i(TAG, l.body)
+            queueLogs(listOf(l))
+            plan.reset()
+            lockForSend()
+        }
+        // commit, not apply: the process may be killed at any time, and then the record would be sent twice.
+        if (on != last) prefs.edit().putString("battery_save", on?.key).commit()
+    }
+
+    /** Keeps the CPU awake until this tick is sent, also when the timer does not wake it. */
+    @Synchronized
+    private fun lockForSend() {
+        if (!destroyed) tickLock.acquire(60_000)
+    }
 
     private fun tick() {
         handler.removeCallbacks(tickRunnable)
         val now = SystemClock.elapsedRealtime()
         val wall = System.currentTimeMillis()
-        val charging = BatteryCollector.isCharging(this)
-        val wake = loaded.config.wakePolicy.wakes(charging)
+        val phone = BatteryCollector.power(this)
+        checkSave(phone, wall)
+        val wake = effective.wakePolicy.wakes(phone.charging)
         val due = plan.due(now, intervals())
         if (due.isNotEmpty()) {
             val readings = mutableListOf<Reading>()
@@ -293,22 +357,18 @@ class AgentService : Service() {
             readings += Reading(Metrics.AGENT_QUEUE_SIZE, metricQueue.sizeBytes().toDouble())
             readings += Reading(Metrics.AGENT_QUEUE_DROPPED, (metricQueue.dropped + logQueue.dropped).toDouble())
             readings += Reading(Metrics.AGENT_WAKE, if (wake) 1.0 else 0.0)
+            readings += Reading(Metrics.AGENT_BATTERY_SAVE, if (saveReason != null) 1.0 else 0.0)
             try {
                 metricQueue.add(encoder.metrics(readings, wall))
             } catch (e: Exception) {
                 Log.e(TAG, "queue write failed", e)
             }
             AgentState.lastReadingMs = wall
-            Log.i(TAG, "tick: read ${due.joinToString()}; charging=$charging wake=$wake")
+            Log.i(TAG, "tick: read ${due.joinToString()}; charging=${phone.charging} wake=$wake battery_save=${saveReason?.key ?: "off"}")
         }
         // Keep the CPU awake (if this tick came by alarm) until the send is done.
         sendNow(if (tickLock.isHeld) ({ if (tickLock.isHeld) tickLock.release() }) else null)
         schedule(plan.nextDelay(now, intervals()), wake)
-    }
-
-    private fun reschedule(charging: Boolean) {
-        val now = SystemClock.elapsedRealtime()
-        schedule(plan.nextDelay(now, intervals()), loaded.config.wakePolicy.wakes(charging))
     }
 
     @Synchronized
@@ -342,7 +402,9 @@ class AgentService : Service() {
             if (holdLock.isHeld) holdLock.release()
             AgentState.timerMode = "does not wake the CPU (timer)"
         }
-        handler.postDelayed(tickRunnable, delay)
+        // This timer stands still while the CPU sleeps, the due times do not. So it looks again after
+        // a minute awake at most: a long interval would else take hours on a phone that sleeps.
+        handler.postDelayed(tickRunnable, minOf(delay, 60_000))
     }
 
     private fun canExact(): Boolean =
@@ -531,5 +593,8 @@ class AgentService : Service() {
         fun queueBytes(): Long? = instance?.metricQueue?.sizeBytes()
         fun queueFiles(): Int? = instance?.metricQueue?.files()?.size
         fun currentConfig(): LoadedConfig? = instance?.loaded
+
+        /** With the intervals that are in use now, also in battery save mode. */
+        fun effectiveConfig(): AgentConfig? = instance?.effective
     }
 }
