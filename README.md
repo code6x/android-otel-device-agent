@@ -601,7 +601,9 @@ So `wake_policy` decides whether the timer wakes the CPU:
 | `always` | wakes the CPU for each reading | wakes the CPU for each reading | The CPU wakes once per interval (60 s by default) for a short time. This keeps the readings on time, but uses more battery than the other values. A longer interval costs less. |
 
 How the app wakes the CPU: an exact alarm (`setExactAndAllowWhileIdle`) for
-each reading, and a short wake lock until the reading is sent. Without the
+each reading, and a short wake lock until the reading is sent: at most one minute
+for each request, so a receiver that answers slowly does not keep the CPU awake all the time.
+Readings that come in the meantime wait in the queue. Without the
 "Alarms & reminders" permission (Android 12+ may not grant it), it holds a
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock.
@@ -635,7 +637,7 @@ charger and Battery Saver at once.
 The receiver sees each change: all collectors read once at the start and once at
 the end, `device.agent.battery_save` is 1 while the mode is on, and a log record says
 why it started or ended (needs `exporter.logs_endpoint`). For these two readings
-the app keeps the CPU awake until they are sent (at most one minute). The app
+the app keeps the CPU awake until they are sent (at most one minute for each request). The app
 screen shows the mode too.
 
 **What it costs you:** fewer readings when the battery is low. With
