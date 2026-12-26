@@ -84,7 +84,7 @@ dependencies {
     // The OTLP protobuf marshalers, for the own file queue.
     implementation("io.opentelemetry:opentelemetry-exporter-otlp-common")
     // OpAMP (remote config). It pulls a newer OpenTelemetry API; the platform above holds it.
-    implementation("io.opentelemetry.contrib:opentelemetry-opamp-client:1.62.1-alpha")
+    implementation("io.opentelemetry.contrib:opentelemetry-opamp-client:1.63.0-alpha")
     // It also pulls OkHttp 5.5.1, which needs compileSdk 37 (not in AGP 8.10). 5.1.0 is what
     // the spike ran on Android with.
     implementation("com.squareup.okhttp3:okhttp") { version { strictly("5.1.0") } }
