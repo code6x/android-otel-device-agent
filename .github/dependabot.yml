@@ -1,0 +1,52 @@
+# Weekly pull requests for new versions. A new version waits 7 days first, so a bad or hijacked
+# one is found before it comes here. Security updates do not wait.
+version: 2
+updates:
+  # Also updates the Gradle wrapper. Not for spike/: it stays as it was.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    # A dependency goes to the first group that fits. A major version gets a pull request of its own.
+    groups:
+      tests:
+        patterns: ["junit:*", "org.json:*", "io.opentelemetry.proto:*"]
+        update-types: [minor, patch]
+      # Together: a new Kotlin or Android plugin often needs a newer Gradle.
+      build:
+        patterns: ["com.android.*", "org.jetbrains.kotlin*", "gradle-wrapper"]
+        update-types: [minor, patch]
+    # What is held is updated by hand (docs/release.md). A security problem in OkHttp or in the
+    # OpenTelemetry libraries gives only an alert, no pull request. Only the OpAMP client and the BOM
+    # can get one: test it on an emulator before the merge.
+    ignore:
+      # A major version of the Android plugin needs changes in the build files, and Gradle goes with
+      # it. Without this, Dependabot offers only the major version, not the smaller update.
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "gradle-wrapper"
+        update-types: ["version-update:semver-major"]
+      # Newer versions need compileSdk 37 (app/build.gradle.kts).
+      - dependency-name: "com.squareup.okhttp3:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # All OpenTelemetry artifacts are held at versions that are tested together on Android.
+      - dependency-name: "io.opentelemetry:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "io.opentelemetry.contrib:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
