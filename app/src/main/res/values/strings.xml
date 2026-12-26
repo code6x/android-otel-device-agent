@@ -3,6 +3,7 @@
     <string name="app_name">OTel device agent</string>
     <string name="channel_name">Telemetry service</string>
     <string name="notification_text">Reads device health and sends it over OTLP</string>
+    <string name="notification_text_location">Reads device health and the location of this phone, and sends them over OTLP</string>
 
     <!-- Managed configurations (res/xml/app_restrictions.xml) -->
     <string name="r_config_json">Config (JSON)</string>

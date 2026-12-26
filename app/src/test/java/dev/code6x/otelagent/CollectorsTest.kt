@@ -2,6 +2,7 @@ package dev.code6x.otelagent
 
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.os.Handler
 import dev.code6x.otelagent.collect.AppNetworkHistory
 import dev.code6x.otelagent.collect.Collectors
 import dev.code6x.otelagent.collect.Shell
@@ -27,7 +28,7 @@ class CollectorsTest {
     }
 
     @Test fun eachCollectorOfTheConfigIsThere() {
-        val names = Collectors.create(context, FakeShell()) { ConfigLoader.load(emptyList()).config }.map { it.name }
+        val names = Collectors.create(context, FakeShell(), Handler(), {}) { ConfigLoader.load(emptyList()).config }.map { it.name }
         // App network usage has its own schedule.
         assertEquals(AgentConfig.COLLECTORS.toSet() - AppNetworkHistory.NAME, names.toSet())
     }
@@ -44,7 +45,7 @@ class CollectorsTest {
                 ShellCommand.BATTERY_USAGE to battery.joinToString("\n"),
             ),
         )
-        val collectors = Collectors.create(context, shell) { config }
+        val collectors = Collectors.create(context, shell, Handler(), {}) { config }
         for (name in all) assertEquals(listOf("com.example.$name"), config.packages(name))
         // Not app_exits: it needs Android 11, and these tests run without Android.
         for (name in listOf("apps", "app_usage", "app_battery")) {

@@ -10,6 +10,7 @@ class TickPlan {
     private var plugReadAt: Long? = null
     private var saveDue: Long? = null
     private var saveAt: Long? = null
+    private val extra = mutableSetOf<String>()
 
     /** True until what [plugChanged] or [saveMayChange] put off is done: the CPU must be awake for it and its send. */
     val waits get() = plugDue != null || saveDue != null
@@ -20,6 +21,11 @@ class TickPlan {
     /** As above, only for these collectors. */
     fun reset(names: List<String>) {
         nextDue.keys.removeAll(names.toSet())
+    }
+
+    /** The collector [name] also reads on the next tick. Its normal due time stays, as for [plugChanged]. */
+    fun readAgain(name: String) {
+        extra += name
     }
 
     /**
@@ -61,11 +67,16 @@ class TickPlan {
         val due = intervals.keys.filter { k -> nextDue[k].let { it == null || now >= it - SLACK_MS } }
         due.forEach { nextDue[it] = now + intervals.getValue(it) * 1000L }
         if (BATTERY !in intervals) plugDue = null
-        val plug = plugDue ?: return due
-        if (BATTERY !in due && now < plug - SLACK_MS) return due
-        plugDue = null
-        plugReadAt = now
-        return if (BATTERY in due) due else due + BATTERY
+        plugDue?.let {
+            if (BATTERY in due || now >= it - SLACK_MS) {
+                plugDue = null
+                plugReadAt = now
+                extra += BATTERY
+            }
+        }
+        val more = extra.filter { it in intervals && it !in due }
+        extra.clear()
+        return due + more
     }
 
     /** Milliseconds to the next tick, or null when there is nothing to do. */

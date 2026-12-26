@@ -25,8 +25,8 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 - If the phone does not give a value, the point is left out.
 - "Min Android" is empty when the metric works on every supported version
   (the app needs Android 8.0, API 26, or newer).
-- The app does **not** collect the Wi-Fi name (SSID) or BSSID: Android needs the
-  location permission for them. It does not send a cell id, a phone number or the
+- The app does **not** collect the Wi-Fi name (SSID) or BSSID, also when it has the
+  location permission that Android needs for them. It does not send a cell id, a phone number or the
   name of the mobile operator.
 
 Each collector can be turned on or off with `collectors.NAME.enabled` and has
@@ -210,6 +210,33 @@ Default: on. Reads `PowerManager`.
 |---|---|---|---|---|---|---|
 | `device.thermal.status` | gauge | `1` | none | `PowerManager.getCurrentThermalStatus()` | 10 (API 29) | 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown |
 | `device.thermal.headroom` | gauge | `1` | none | `PowerManager.getThermalHeadroom(0)`. Left out when the phone gives no value (NaN) | 11 (API 30) | Thermal headroom; 1.0 is where severe throttling starts |
+
+## Collector `location`
+
+Default: off. Reads `LocationManager.getLastKnownLocation()` of all providers and sends the newest
+position. With `mode` `active` it also asks for one, see
+[Location](https://github.com/code6x/android-otel-device-agent#location-optional). It needs the location
+permission "Allow all the time". All values of one reading belong to the same position. The point has the time
+of the reading, so look at `device.location.time` to see how old the position is.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.location.latitude` | gauge | `deg` | none | `Location.getLatitude()` | | Degrees north, WGS 84 |
+| `device.location.longitude` | gauge | `deg` | none | `Location.getLongitude()` | | Degrees east, WGS 84 |
+| `device.location.time` | gauge | `s` | none | `Location.getElapsedRealtimeNanos()` and the clock of the phone; `Location.getTime()` when the first one is not possible | | When the position was measured, Unix seconds |
+| `device.location.accuracy` | gauge | `m` | none | `Location.getAccuracy()` | | The phone is within this distance with a probability of 68 % |
+| `device.location.altitude` | gauge | `m` | none | `Location.getAltitude()` | | Above the WGS 84 ellipsoid, not above sea level: the difference can be tens of metres |
+| `device.location.speed` | gauge | `m/s` | none | `Location.getSpeed()` | | |
+| `device.location.bearing` | gauge | `deg` | none | `Location.getBearing()` | | Direction of the movement, 0 to 360, 0 is north |
+
+With `precision` `approximate`, latitude and longitude are rounded to 0.01 degrees, the accuracy is at
+least 1000 m, and there is no altitude, speed and bearing. With `precise`, the last four are there when the
+position has them: most often, only the GPS gives altitude, speed and bearing. OpenTelemetry has the attributes `geo.location.lat` and `geo.location.lon` and no
+metric for a position. They are values here, not attributes, because each new place would else make a
+new time series.
+
+On Android 12+, while the phone sleeps and does not move, Android can give the last position again
+with a new time.
 
 ## Shell collectors
 

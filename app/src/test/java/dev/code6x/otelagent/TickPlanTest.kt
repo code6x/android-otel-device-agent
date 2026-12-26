@@ -53,6 +53,23 @@ class TickPlanTest {
         assertEquals(50_000L, p.nextDelay(10_000, iv))
     }
 
+    @Test fun anExtraReadingLeavesTheNormalTimes() {
+        val p = TickPlan()
+        val iv = mapOf("battery" to 60, "location" to 60)
+        p.due(0, iv)
+        p.readAgain("location")
+        assertEquals(listOf("location"), p.due(4000, iv))
+        assertEquals(56_000L, p.nextDelay(4000, iv))
+        assertEquals(emptyList<String>(), p.due(5000, iv))
+        p.readAgain("location")
+        assertEquals("once, with the others", listOf("battery", "location"), p.due(60_000, iv))
+        assertEquals(emptyList<String>(), p.due(61_000, iv))
+        // Turned off meanwhile.
+        p.readAgain("location")
+        assertEquals(emptyList<String>(), p.due(62_000, mapOf("battery" to 60)))
+        assertEquals(emptyList<String>(), p.due(63_000, iv - "location"))
+    }
+
     private val hourly = mapOf("battery" to 3600, "device" to 3600)
 
     @Test fun aPlugChangeReadsTheBatteryAtOnce() {

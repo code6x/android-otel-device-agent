@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -35,6 +36,10 @@ import java.util.Date
  */
 class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
+
+    /** The screen for a permission that the user does not give when the app asks. */
+    private var afterNo: Intent? = null
+    private var lastNo = emptyList<String>()
     private lateinit var status: TextView
     private lateinit var setupBox: LinearLayout
     private lateinit var configText: TextView
@@ -140,7 +145,12 @@ class MainActivity : Activity() {
         val effective = AgentService.effectiveConfig() ?: loaded.config
         for (name in AgentConfig.COLLECTORS) {
             val on = effective.collector(name)
-            sb.append(name).append(if (on.enabled) " (every ${on.intervalSeconds} s)" else " (off)")
+            if (!on.enabled) {
+                // Also without the values from before: one of them can be a position.
+                sb.append(name).append(" (off)\n")
+                continue
+            }
+            sb.append(name).append(" (every ${on.intervalSeconds} s)")
             val st = AgentState.collectors[name]
             if (st == null) {
                 sb.append(": no reading yet\n")
@@ -159,7 +169,7 @@ class MainActivity : Activity() {
         status.text = sb.toString()
 
         setupBox.removeAllViews()
-        for (item in Setup.items(this, loaded.config.mayWake)) {
+        for (item in Setup.items(this, loaded.config)) {
             val mark = when (item.done) {
                 true -> "[ok] "
                 false -> "[ ! ] "
@@ -170,10 +180,10 @@ class MainActivity : Activity() {
                 setupBox.addView(Button(this).apply {
                     text = "Open"
                     setOnClickListener {
-                        try {
-                            startActivity(open)
-                        } catch (e: ActivityNotFoundException) {
-                            Toast.makeText(this@MainActivity, "This phone has no such screen", Toast.LENGTH_LONG).show()
+                        if (item.permissions.isEmpty()) openScreen(open)
+                        else {
+                            afterNo = open
+                            requestPermissions(item.permissions.toTypedArray(), PERMISSIONS)
                         }
                     }
                 })
@@ -229,6 +239,26 @@ class MainActivity : Activity() {
     }
 
     private fun fmt(v: Double) = if (v == Math.floor(v) && kotlin.math.abs(v) < 1e15) v.toLong().toString() else String.format(java.util.Locale.ROOT, "%.3f", v)
+
+    private fun openScreen(screen: Intent) {
+        try {
+            startActivity(screen)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "This phone has no such screen", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != PERMISSIONS) return
+        val no = permissions.filterIndexed { i, _ -> grantResults.getOrNull(i) != PackageManager.PERMISSION_GRANTED }
+        // Not given, and Android does not ask again: only the settings of the app are left. It says the same after
+        // "approximate" in place of "precise", but then it asks once more: so not before the same answer comes twice.
+        val final = no.isNotEmpty() && no.none { shouldShowRequestPermissionRationale(it) }
+        if (final && (no.size == permissions.size || no == lastNo)) afterNo?.let(::openScreen)
+        lastNo = no
+        afterNo = null
+    }
 
     private fun toggleService() {
         if (AgentService.instance != null) AgentService.stop(this) else AgentService.start(this)
@@ -333,6 +363,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val PICK = 2
+        private const val PERMISSIONS = 3
         private const val MAX_BYTES = 64 * 1024
     }
 }

@@ -1,6 +1,7 @@
 package dev.code6x.otelagent.config
 
 import dev.code6x.otelagent.collect.AppNetworkHistory
+import dev.code6x.otelagent.collect.LocationCollector
 import java.time.LocalDate
 
 /** When the timer may wake the CPU for a reading. See the README for what each value costs. */
@@ -57,6 +58,25 @@ enum class ShellAccess(val key: String, val text: String) {
     }
 }
 
+/** Where a position comes from: only from what others asked for, or also from requests of the app itself. */
+enum class LocationMode(val key: String) {
+    PASSIVE("passive"),
+    ACTIVE("active"),
+    ;
+
+    companion object {
+        fun parse(key: String): LocationMode? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** The collector `location`. `active` asks for a position when the newest one is older than [maxAgeSeconds]. */
+data class LocationConfig(
+    val mode: LocationMode = LocationMode.PASSIVE,
+    val maxAgeSeconds: Int = 900,
+    /** The `precision` is `precise` (GPS too) and not `approximate`. */
+    val precise: Boolean = false,
+)
+
 /** Unit of the raw BATTERY_PROPERTY_CURRENT_NOW value. Android says µA; some phones give mA. */
 enum class CurrentUnit(val key: String) {
     AUTO("auto"),
@@ -112,6 +132,7 @@ data class AgentConfig(
     val opamp: OpampConfig = OpampConfig(enabled = true, endpoint = ""),
     val appNetworkBackfillStart: LocalDate? = null,
     val shellAccess: ShellAccess = ShellAccess.SHIZUKU,
+    val location: LocationConfig = LocationConfig(),
 ) {
     fun collector(name: String): CollectorConfig =
         collectors[name] ?: CollectorConfig(enabled = false, intervalSeconds = DEFAULT_INTERVAL)
@@ -122,6 +143,8 @@ data class AgentConfig(
     fun inSaveMode(): AgentConfig = copy(
         collectors = collectors.mapValues { (_, c) -> c.copy(intervalSeconds = maxOf(c.intervalSeconds, batterySave.intervalSeconds)) },
         wakePolicy = batterySave.wakePolicy,
+        // A position from others is still free.
+        location = location.copy(mode = LocationMode.PASSIVE),
     )
 
     /** True when the timer may wake the CPU at some time, in save mode or outside it. */
@@ -139,7 +162,7 @@ data class AgentConfig(
         )
         /** Those with a list of packages. */
         val PACKAGE_COLLECTORS = listOf("apps", "app_exits", "app_usage", "app_battery")
-        val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME) + SHELL_COLLECTORS
+        val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME, LocationCollector.NAME) + SHELL_COLLECTORS
     }
 }
 

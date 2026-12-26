@@ -1,6 +1,7 @@
 package dev.code6x.otelagent.config
 
 import dev.code6x.otelagent.collect.AppNetworkHistory
+import dev.code6x.otelagent.collect.LocationCollector
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import org.json.JSONArray
@@ -55,6 +56,7 @@ object ConfigLoader {
             "app_network": {"enabled": false, "interval": 3600, "backfill_start": ""},
             "device": {"enabled": true, "interval": 60},
             "thermal": {"enabled": true, "interval": 60},
+            "location": {"enabled": false, "interval": 60, "mode": "passive", "max_age": 900, "precision": "approximate"},
             "apps": {"enabled": false, "interval": 60, "packages": ""},
             "boot_reason": {"enabled": false, "interval": 60},
             "batterystats": {"enabled": false, "interval": 60},
@@ -89,6 +91,7 @@ object ConfigLoader {
 
     private val HEADERS = listOf("exporter", "headers")
     private val ATTRIBUTES = listOf("resource", "attributes")
+    private val LOCATION = listOf("collectors", LocationCollector.NAME)
 
     /** Objects whose keys are free (any name, text values). */
     private val FREE_MAPS = setOf(HEADERS, ATTRIBUTES)
@@ -173,6 +176,11 @@ object ConfigLoader {
                     warnings += "${p.joinToString(" > ")} (${source.label}): only the local config can set it, not used"
                     continue
                 }
+                if (source != Source.LOCAL_FILE && locationOnly(p, v)) {
+                    // The same for the place of the phone. Others may turn it off, and set the interval.
+                    warnings += "${p.joinToString(" > ")} (${source.label}): only the local config can turn on or change the location, not used"
+                    continue
+                }
                 if (!known(p)) {
                     warnings += "${label(p)} (${source.label}): unknown key, not used"
                     continue
@@ -211,6 +219,10 @@ object ConfigLoader {
         val hosts = m.filterKeys { isHeader(it) && it.last().equals("Host", ignoreCase = true) }.values
         return (urls.map { Endpoints.server(it) } + hosts.map { "Host ${it.value}" }).toSet()
     }
+
+    /** True for a value of the collector `location` that only the local config can set. */
+    private fun locationOnly(p: List<String>, value: Any): Boolean =
+        p.size > 2 && p.subList(0, 2) == LOCATION && p[2] != "interval" && !(p[2] == "enabled" && value == false)
 
     private fun known(p: List<String>): Boolean {
         if (FREE_MAPS.any { p.size == it.size + 1 && p.subList(0, it.size) == it }) return true
@@ -284,6 +296,13 @@ object ConfigLoader {
             ?: throw ConfigException("shell > access: must be one of ${ShellAccess.entries.joinToString { it.key }}")
         val unit = CurrentUnit.parse(str("collectors", "battery", "current_unit"))
             ?: throw ConfigException("collectors > battery > current_unit: must be one of ${CurrentUnit.entries.joinToString { it.key }}")
+        val locationMode = LocationMode.parse(str("collectors", LocationCollector.NAME, "mode"))
+            ?: throw ConfigException("collectors > location > mode: must be one of ${LocationMode.entries.joinToString { it.key }}")
+        val precise = when (str("collectors", LocationCollector.NAME, "precision")) {
+            "approximate" -> false
+            "precise" -> true
+            else -> throw ConfigException("collectors > location > precision: must be one of approximate, precise")
+        }
         fun packages(collector: String): List<String> {
             val all = str("collectors", collector, "packages").split(',').map { it.trim() }.filter { it.isNotEmpty() }
             all.firstOrNull { !PACKAGE_NAME.matches(it) }?.let {
@@ -341,6 +360,11 @@ object ConfigLoader {
             packages = AgentConfig.PACKAGE_COLLECTORS.associateWith { packages(it) },
             appNetworkBackfillStart = backfillStart,
             shellAccess = shellAccess,
+            location = LocationConfig(
+                mode = locationMode,
+                maxAgeSeconds = long("collectors", LocationCollector.NAME, "max_age", min = MIN_INTERVAL.toLong(), max = MAX_INTERVAL.toLong()).toInt(),
+                precise = precise,
+            ),
             opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),
         )
     }
@@ -375,13 +399,14 @@ object ConfigLoader {
 
     /**
      * The values one document sets, as [display] shows them, for the question before an import. Throws [ConfigException].
-     * Another app can send the document, so root comes first, in our own words: no text in the document can hide it.
+     * Another app can send the document, so root and the location come first, in our own words: no text in the document can hide them.
      */
     fun preview(json: String): String {
         val l = load(listOf(Source.LOCAL_FILE to json))
         val root = if (l.config.shellAccess == ShellAccess.SHIZUKU) null else "ROOT: with this config the app asks for root and uses it."
+        val location = if (l.config.collector(LocationCollector.NAME).enabled) "LOCATION: with this config the app reads and sends where the phone is." else null
         val lines = l.entries.filter { it.source == Source.LOCAL_FILE }.map { display(it) }
-        return (listOfNotNull(root) + lines.ifEmpty { listOf("This config sets no value.") } +
+        return (listOfNotNull(root, location) + lines.ifEmpty { listOf("This config sets no value.") } +
             l.warnings.map { "warning: ${it.replace(LINE_BREAKS, " ")}" }).joinToString("\n")
     }
 }
