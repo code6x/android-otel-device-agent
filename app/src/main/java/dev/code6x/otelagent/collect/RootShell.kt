@@ -30,7 +30,7 @@ class RootShell(
     enum class State(val key: String, val text: String) {
         READY("root", "ready"),
         ASKING("root_asking", "asks for root (the root manager may show a question)"),
-        REFUSED("root_refused", "su gave no root: refused, or the root manager is not ready yet"),
+        REFUSED("root_refused", "su gave no root: this app is not allowed in the root manager, or the root manager is not ready yet"),
         MISSING("root_missing", "no su for this app: the phone is not rooted, or the root manager does not allow this app yet"),
         NO_ANSWER("root_no_answer", "su gave no answer"),
         STOPPED("root_stopped", "the root shell is not open (the app opens it again in some minutes)"),
