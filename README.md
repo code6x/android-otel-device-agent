@@ -218,7 +218,7 @@ Android API it is read from, minimum Android version) is in the
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
 dropped queue files, wake, battery save mode) with every reading. When a shell collector is on, it also
-sends the way it runs (Shizuku or root) and the state of it. On Android 11+, each start of the service also sends one log record
+sends the state of Shizuku, or of root when `shell.access` is `root` or `auto`. On Android 11+, each start of the service also sends one log record
 for each time the app was stopped since the last one (`device.agent.exit`: why, needs
 `exporter.logs_endpoint`). Each start and end of the
 [battery save mode](#battery-save-mode) sends one too (`device.agent.battery_save`).
@@ -562,6 +562,8 @@ only with scripts in place of `su`.
    config. Managed configurations and OpAMP cannot set it.
 3. Allow root when your root manager (Magisk, KernelSU, APatch) asks. Some do not
    ask: then allow this app in the root manager, and press **Ask for root**.
+   Magisk waits only some seconds: if you miss its question, it saves a refusal
+   and does not ask again. Then do the same.
 
 `root` uses only root. `auto` uses Shizuku until root is given, and then root.
 
@@ -573,7 +575,7 @@ only with scripts in place of `su`.
   gives no answer in time, the app opens a new one, at most once in 10 minutes.
 - **No root** (refused, no `su`, or no answer in 90 seconds): the app screen shows
   the reason, and the other collectors send as usual. The app tries again after 6 hours, after
-  a boot, and at once when you press **Ask for root** or change `shell.access`. When root was
+  a boot, and at once when you press **Ask for root** or change `shell.access` while the service runs. When root was
   given before, the root manager may only be late: then it first tries again
   after 1, 2, 4 and 8 minutes.
 - `device.agent.shell` says which way is in use, and why root is not

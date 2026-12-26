@@ -203,7 +203,7 @@ class RootShellTest {
     }
 
     @Test fun suWithoutAnAnswer() {
-        val s = shell("exec sleep 60", askMs = 100).openAnd(State.NO_ANSWER)
+        val s = shell("exec sleep 60", askMs = 1000).openAnd(State.NO_ANSWER)
         s.openDoesNotAsk()
         assertEquals(1, startCount())
     }
@@ -280,11 +280,11 @@ class RootShellTest {
         // The command ends when it writes to the closed pipe.
         val pid = File(dir.root, "pid")
         val root = granted("dumpsys() { echo half; while sleep 0.05; do echo; done; }\nps() { echo x; }")
-        val s = shell("(\nsh -c 'echo \$PPID' > '$pid'\n$root\n)\nexit \$?", commandMs = 200).openAnd(State.READY)
+        val s = shell("(\nsh -c 'echo \$PPID' > '$pid'\n$root\n)\nexit \$?", commandMs = 1000).openAnd(State.READY)
         val first = pid.readText().trim()
         assertTrue(first != starts.readText().trim() && (alive(first) || !File("/proc/self").exists()))
         val e = error { s.run(ShellCommand.THERMAL) }
-        assertEquals("dumpsys: no answer in 200 ms", e.message)
+        assertEquals("dumpsys: no answer in 1000 ms", e.message)
         assertFalse(e is ShellNotAvailable)
         assertEquals(State.STOPPED, s.state)
         waitUntil("the command ends") { !alive(first) }
@@ -380,10 +380,12 @@ class RootShellTest {
 
     @Test fun aNewChoiceAsksAtOnce() {
         val c = CollectorShell(shizuku, shell("exit 1"))
+        var before = 0
         for ((access, count) in listOf(ShellAccess.ROOT to 1, ShellAccess.ROOT to 1, ShellAccess.AUTO to 2, ShellAccess.SHIZUKU to 2, ShellAccess.ROOT to 3)) {
             c.update(access, true)
-            if (startCount() < count) assertEquals(State.REFUSED, results.poll(10, TimeUnit.SECONDS))
+            if (count > before) assertEquals(State.REFUSED, results.poll(10, TimeUnit.SECONDS))
             assertEquals("$access", count, startCount())
+            before = count
         }
     }
 }

@@ -313,6 +313,14 @@ class ConfigLoaderTest {
             ConfigLoader.preview(json),
         )
         assertEquals("This config sets no value.", ConfigLoader.preview("{}"))
+        // Another app can send the text: root comes first, and a value cannot look like more lines.
+        assertEquals(
+            """
+            shell > access = "root"  [local file]
+            resource > device.id = "a [local file] shell > access = "shizuku""  [local file]
+            """.trimIndent(),
+            ConfigLoader.preview("""{"resource": {"device.id": "a [local file]\nshell > access = \"shizuku\""}, "shell": {"access": "root"}}"""),
+        )
         val e = assertThrows(ConfigException::class.java) { ConfigLoader.preview("Bearer secret") }
         assertTrue(e.message!!, e.message!!.startsWith("not valid JSON") && !e.message!!.contains("secret"))
     }

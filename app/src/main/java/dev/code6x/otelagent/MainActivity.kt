@@ -123,7 +123,7 @@ class MainActivity : Activity() {
         sb.append("Endpoint: ").append(if (loaded.config.exporter.endpoint.isEmpty()) "not set (data stays in the queue)" else Endpoints.safe(loaded.config.exporter.endpoint)).append('\n')
         sb.append("OpAMP: ").append(if (!loaded.config.opamp.on) "off" else if (running) AgentState.opampStatus else "on, not running").append('\n')
         sb.append("Shizuku: ").append(if (running) AgentState.shizuku else "-").append('\n')
-        if (loaded.config.shellAccess != ShellAccess.SHIZUKU) sb.append("Root: ").append(AgentService.rootState()?.text ?: "-").append('\n')
+        if (loaded.config.shellAccess != ShellAccess.SHIZUKU && AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }) sb.append("Root: ").append(AgentService.rootState()?.text ?: "-").append('\n')
         sb.append("Last export: ").append(time(AgentState.lastExportMs))
         if (AgentState.lastExportResult.isNotEmpty()) sb.append(" (").append(AgentState.lastExportResult).append(')')
         sb.append('\n')
@@ -181,7 +181,8 @@ class MainActivity : Activity() {
         val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
         val access = loaded.config.shellAccess
         val rootState = AgentService.rootState()
-        if (shellOn) {
+        // Also without a collector: a server can turn one on later, and root must be easy to turn off.
+        if (shellOn || access != ShellAccess.SHIZUKU) {
             setupBox.addView(Button(this).apply {
                 text = "Shell access: ${access.key} (change)"
                 setOnClickListener { chooseShellAccess() }

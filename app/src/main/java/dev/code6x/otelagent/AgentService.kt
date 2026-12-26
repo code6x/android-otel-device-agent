@@ -45,6 +45,7 @@ import dev.code6x.otelagent.config.ConfigStore
 import dev.code6x.otelagent.config.Endpoints
 import dev.code6x.otelagent.config.ExporterConfig
 import dev.code6x.otelagent.config.LoadedConfig
+import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.OtlpEncoder
 import dev.code6x.otelagent.export.QueueSender
@@ -383,7 +384,7 @@ class AgentService : Service() {
                     AgentState.collectors[name] = AgentState.CollectorState(wall, emptyList(), e.toString())
                 }
             }
-            if (shellOn) {
+            if (shellOn && loaded.config.shellAccess != ShellAccess.SHIZUKU) {
                 readings += states(Metrics.AGENT_SHELL, "shell.state", CollectorShell.STATES, shell.states())
             }
             if (shellOn && shell.usesShizuku) {
@@ -391,7 +392,7 @@ class AgentService : Service() {
                 AgentState.shizuku = state.text
                 readings += states(Metrics.AGENT_SHIZUKU, "shizuku.state", ShizukuShell.State.entries.map { it.key }, setOf(state.key))
             } else {
-                AgentState.shizuku = if (shellOn) "not used (root is in use)" else "not used (no shell collector is on)"
+                AgentState.shizuku = if (shellOn) "not used (shell access is root)" else "not used (no shell collector is on)"
             }
             readings += Reading(Metrics.AGENT_START_TIME, (AgentState.processStartMs / 1000).toDouble())
             readings += Reading(Metrics.AGENT_QUEUE_SIZE, metricQueue.sizeBytes().toDouble())

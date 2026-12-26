@@ -34,8 +34,8 @@ The app can run the commands of its shell collectors as root (`su`). What limits
   [README](README.md#shell-collectors-optional), and in the code in `ShellCommand`
   (`collect/Shell.kt`). No text from a config, a server or the phone gets into a command line.
 - When it is on, managed configurations and OpAMP can still turn the shell collectors on
-  and off and change their interval, as with Shizuku. So they can choose when these commands run,
-  not which ones.
+  and off and change their interval, as with Shizuku. So they can choose when and which of these
+  fixed commands run, but no other command.
 
 A way to run another command as root through this app, or to turn root on from a remote
 config, is a vulnerability: please report it as above.

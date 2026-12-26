@@ -352,16 +352,21 @@ object ConfigLoader {
         return root.toString()
     }
 
+    private val LINE_BREAKS = Regex("[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]+")
+
     /** Text for the screen, without secrets. */
     fun display(entry: ConfigEntry): String {
         val value = shown(entry)
-        return "${entry.key} = ${if (value is String && !isHeader(entry.path)) "\"$value\"" else value}  [${entry.source.label}]"
+        // One line for each value: a line break in a value must not look like the next value.
+        val text = if (value is String && !isHeader(entry.path)) "\"${value.replace(LINE_BREAKS, " ")}\"" else value
+        return "${entry.key} = $text  [${entry.source.label}]"
     }
 
     /** The values one document sets, as [display] shows them, for the question before an import. Throws [ConfigException]. */
     fun preview(json: String): String {
         val l = load(listOf(Source.LOCAL_FILE to json))
-        val lines = l.entries.filter { it.source == Source.LOCAL_FILE }.map { display(it) }
+        // Root first: another app can send this text, and the end of a long question is cut off.
+        val lines = l.entries.filter { it.source == Source.LOCAL_FILE }.sortedByDescending { it.path[0] == "shell" }.map { display(it) }
         return (lines.ifEmpty { listOf("This config sets no value.") } + l.warnings.map { "warning: $it" }).joinToString("\n")
     }
 }
