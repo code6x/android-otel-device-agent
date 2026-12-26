@@ -8,7 +8,7 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 ## Basics
 
 - All metrics are **gauges** (OTLP type `gauge`, double values), but
-  `system.network.io`, `device.app.exits` and `device.app.cpu.time` are
+  `system.network.io`, `device.app.exits`, `device.app.cpu.time`, `device.motion.count`, `device.agent.collector.failures` and `device.agent.send.failures` are
   **counters**: running totals (OTLP type `sum`, cumulative and monotonic). Live readings
   carry the wall-clock time of the reading. App network usage points carry
   the start time of their window.
@@ -260,6 +260,23 @@ later, or after a change of the config.
 
 The pressure is in `hPa`, as in weather reports, and not in `Pa`. OpenTelemetry has `hw.host.ambient_temperature`: it is
 for the air around a server, so the name here is another one.
+
+## Collector `motion`
+
+Default: off. Uses Android's sensor for significant motion (`Sensor.TYPE_SIGNIFICANT_MOTION`): the phone reports when
+it is carried or driven away. It needs little power and no permission. Many phones have it, not all: without it the
+app screen says so.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.motion.count` | counter | `{move}` | none | `SensorManager.requestTriggerSensor()` | | How often the phone was moved, since the service started |
+
+A move is read and sent at once, also when the phone sleeps and with any `wake_policy`. After a move the sensor rests for
+`collectors.motion.interval`, and for a minute at least. So on a long way the counter goes up once in this time at most. While the
+phone sleeps, Android can make the rest up to three quarters longer, and much longer when the battery optimisation for
+the app is on. In battery save mode the rest is longer, like the interval.
+
+A short shake or picking the phone up for a moment is mostly not a move: the maker of the phone decides how much it needs.
 
 ## Shell collectors
 

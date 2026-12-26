@@ -58,6 +58,7 @@ object ConfigLoader {
             "thermal": {"enabled": true, "interval": 60},
             "location": {"enabled": false, "interval": 60, "mode": "passive", "max_age": 900, "move_max_age": 0, "min_distance": 0, "precision": "approximate"},
             "environment": {"enabled": false, "interval": 60},
+            "motion": {"enabled": false, "interval": 60},
             "apps": {"enabled": false, "interval": 60, "packages": ""},
             "boot_reason": {"enabled": false, "interval": 60},
             "batterystats": {"enabled": false, "interval": 60},
