@@ -7,7 +7,7 @@ import java.io.IOException
  * Every command the app runs as the shell user or as root. The text is fixed when the app is
  * built, and a [Shell] takes nothing else: no part of a command line can come from a config.
  */
-enum class ShellCommand(vararg args: String, val timeoutMs: Long = 10_000) {
+enum class ShellCommand(vararg args: String, val timeoutMs: Long = 10_000, val root: Boolean = false) {
     PROCESSES("ps", "-A", "-o", "NAME"),
     PROCESS_USAGE("ps", "-A", "-o", "PID,TIME+,RSS,NAME"),
     BOOT_REASON("getprop", "sys.boot.reason"),
@@ -20,10 +20,38 @@ enum class ShellCommand(vararg args: String, val timeoutMs: Long = 10_000) {
     BATTERY_USAGE("dumpsys", "-t", "25", "batterystats", "-c", "android", timeoutMs = 30_000),
     THERMAL("dumpsys", "thermalservice"),
     EXIT_INFO("dumpsys", "activity", "exit-info"),
+
+    // Only as root, whose shell also replaces each `*`. -H: the file name in front of each line, -s: no
+    // messages about missing files.
+    /** The folder of the UFS chip is three above its disk, on the phones of all makers. */
+    STORAGE_HEALTH(
+        "grep", "-Hs", ".",
+        "/sys/block/sda/device/../../../health_descriptor/eol_info",
+        "/sys/block/sda/device/../../../health_descriptor/life_time_estimation_a",
+        "/sys/block/sda/device/../../../health_descriptor/life_time_estimation_b",
+        "/sys/block/mmcblk0/device/pre_eol_info",
+        "/sys/block/mmcblk0/device/life_time",
+        root = true,
+    ),
+    THERMAL_ZONES("grep", "-Hs", ".", "/sys/class/thermal/thermal_zone*/type", "/sys/class/thermal/thermal_zone*/temp", root = true),
+    CHARGER(
+        "grep", "-Hs", ".",
+        "/sys/class/power_supply/*/type",
+        "/sys/class/power_supply/*/online",
+        "/sys/class/power_supply/*/usb_type",
+        "/sys/class/power_supply/*/real_type",
+        "/sys/class/power_supply/*/voltage_now",
+        "/sys/class/power_supply/*/current_now",
+        "/sys/class/power_supply/*/input_current_now",
+        root = true,
+    ),
     ;
 
     /** The first item is the program. */
     val args: List<String> = args.toList()
+
+    /** The exit codes that are not an error. grep: 1 is nothing found, 2 is a missing file. */
+    val exitCodes: IntRange = if (args[0] == "grep") 0..2 else 0..0
 }
 
 /** No command can run now. Normal, for example, after a boot before Shizuku is started again. */
@@ -37,7 +65,7 @@ interface Shell {
     /**
      * Runs [cmd] and gives its output lines to [parse], so a long output is not held in memory.
      * Throws [ShellNotAvailable] when the shell is not ready, [IOException] on a time-out, an exit
-     * code other than 0, or a failure.
+     * code that is not in [ShellCommand.exitCodes], or a failure.
      */
     fun <T> read(cmd: ShellCommand, parse: (Sequence<String>) -> T): T
 
@@ -78,7 +106,10 @@ class CollectorShell(private val shizuku: Shell, val root: RootShell) : Shell {
 
     override fun check() = current.check()
 
-    override fun <T> read(cmd: ShellCommand, parse: (Sequence<String>) -> T): T = current.read(cmd, parse)
+    override fun <T> read(cmd: ShellCommand, parse: (Sequence<String>) -> T): T {
+        if (cmd.root && usesShizuku) throw ShellNotAvailable("needs root (shell.access)")
+        return current.read(cmd, parse)
+    }
 
     companion object {
         private const val SHIZUKU = "shizuku"

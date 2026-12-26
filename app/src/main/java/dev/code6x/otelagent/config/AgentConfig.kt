@@ -132,7 +132,11 @@ data class AgentConfig(
     companion object {
         const val DEFAULT_INTERVAL = 60
         /** Collectors that run shell commands, see [ShellAccess]. All are off by default. */
-        val SHELL_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage", "app_battery")
+        val SHELL_COLLECTORS = listOf(
+            "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage", "app_battery",
+            // only with root
+            "storage_health", "thermal_zones", "charger",
+        )
         /** Those with a list of packages. */
         val PACKAGE_COLLECTORS = listOf("apps", "app_exits", "app_usage", "app_battery")
         val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME) + SHELL_COLLECTORS

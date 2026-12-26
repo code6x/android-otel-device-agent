@@ -70,6 +70,13 @@ object Metrics {
     val APP_MEMORY_USAGE = MetricDef("device.app.memory.usage", "By", "RAM of all processes of the app (package), with the parts shared with other processes")
     val APP_BATTERY_USAGE = MetricDef("device.app.battery.usage", "A.h", "Battery charge the app (package) used since Android last reset its battery statistics; an estimate of Android")
 
+    // collectors that need root (off by default)
+    val STORAGE_LIFE_USED = MetricDef("device.storage.life_used", "1", "Used part of the expected life time of the storage chip, in steps of 0.1; 1.1 is more than expected")
+    val STORAGE_RESERVE = MetricDef("device.storage.reserve", "1", "1 for the current state of the reserved blocks of the storage chip, 0 for the others")
+    val THERMAL_ZONE_TEMPERATURE = MetricDef("device.thermal.zone.temperature", "Cel", "Temperature of each thermal zone of the kernel")
+    val CHARGER_VOLTAGE = MetricDef("device.charger.voltage", "V", "Voltage of each connected power source")
+    val CHARGER_CURRENT = MetricDef("device.charger.current", "A", "Current of each connected power source")
+
     // the agent itself (sent with every reading)
     val AGENT_START_TIME = MetricDef("device.agent.start_time", "s", "Start time of the app process, Unix seconds; a new value is a new process")
     val AGENT_QUEUE_SIZE = MetricDef("device.agent.queue.size", "By", "Bytes waiting in the disk queue")
@@ -91,6 +98,7 @@ object Metrics {
         THERMAL_STATUS, THERMAL_HEADROOM,
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE, APP_EXITS,
         APP_CPU_TIME, APP_MEMORY_USAGE, APP_BATTERY_USAGE,
+        STORAGE_LIFE_USED, STORAGE_RESERVE, THERMAL_ZONE_TEMPERATURE, CHARGER_VOLTAGE, CHARGER_CURRENT,
         AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU, AGENT_SHELL,
     )
 }
