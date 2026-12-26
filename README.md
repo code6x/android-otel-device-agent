@@ -216,7 +216,9 @@ Android API it is read from, minimum Android version) is in the
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
 dropped queue files, wake) with every reading. When a Shizuku collector is on, it also
-sends the Shizuku state.
+sends the Shizuku state. On Android 11+, each start of the service also sends one log record
+for each time the app was stopped since the last one (`device.agent.exit`: why, needs
+`exporter.logs_endpoint`).
 
 ¹ A Shizuku collector: off by default, see [Shizuku collectors](#shizuku-collectors-optional).
 
@@ -282,7 +284,7 @@ default. Example (all keys):
 | Key | Default | What |
 |---|---|---|
 | `exporter.endpoint` | empty | Full URL of the OTLP/HTTP **metrics** endpoint (for VictoriaMetrics: `http://HOST:8428/opentelemetry/v1/metrics`). Empty: the data stays in the queue until an endpoint is set |
-| `exporter.logs_endpoint` | empty | Full URL of the OTLP/HTTP **logs** endpoint, for the boot log record. Empty: no log records |
+| `exporter.logs_endpoint` | empty | Full URL of the OTLP/HTTP **logs** endpoint, for the log records. Empty: no log records |
 | `exporter.protocol` | `http/protobuf` | The only value supported now |
 | `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values. A value must not have control characters (a tab is allowed). They belong to the server they were set for: see [Remote config](#remote-config) |
 | `exporter.timeout` | `10` | Seconds, 1–300 |

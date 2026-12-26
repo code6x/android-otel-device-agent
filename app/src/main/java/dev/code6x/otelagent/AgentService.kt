@@ -1,5 +1,6 @@
 package dev.code6x.otelagent
 
+import android.annotation.TargetApi
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -26,6 +27,7 @@ import dev.code6x.otelagent.collect.BatteryCollector
 import dev.code6x.otelagent.collect.BootCollector
 import dev.code6x.otelagent.collect.Collector
 import dev.code6x.otelagent.collect.Collectors
+import dev.code6x.otelagent.collect.ExitReasons
 import dev.code6x.otelagent.collect.LogEntry
 import dev.code6x.otelagent.collect.ShizukuShell
 import dev.code6x.otelagent.collect.states
@@ -137,6 +139,7 @@ class AgentService : Service() {
         }
         sendExecutor.scheduleWithFixedDelay({ drainAll() }, 30, 30, TimeUnit.SECONDS)
         handler.post { checkBoot() }
+        if (Build.VERSION.SDK_INT >= 30) handler.post { checkExits() }
         handler.post(tickRunnable)
         Log.i(TAG, "service created, pid=${android.os.Process.myPid()}")
     }
@@ -376,6 +379,37 @@ class AgentService : Service() {
             if (now.bootCount != null) putInt("boot_count", now.bootCount) else remove("boot_count")
             putLong("boot_time", now.bootTimeS)
         }.apply()
+    }
+
+    /**
+     * One record for each exit since the last one sent. The lock: the tick thread of a destroyed
+     * service may still run this while the next service starts.
+     */
+    @TargetApi(30)
+    private fun checkExits(): Unit = synchronized(AgentService) {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val last = if (prefs.contains("exit_time")) prefs.getLong("exit_time", 0) else null
+        val exits = try {
+            ExitReasons.read(this)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "exit reasons not read: ${e.javaClass.simpleName}")
+            return
+        }
+        // Without a logs endpoint nothing is queued, but the exits count as seen (as for a boot).
+        val wanted = loaded.config.exporter.logsEndpoint.isNotEmpty()
+        val newest = ExitReasons.send(exits, last) { exit ->
+            if (!wanted) return@send
+            val l = ExitReasons.log(exit)
+            try {
+                val f = logQueue.add(encoder.log(l.event, l.body, l.attributes, l.timeMs, System.currentTimeMillis()))
+                Log.i(TAG, "log record ${if (f == null) "dropped, too large" else "queued"}: ${l.event} (${l.body})")
+            } catch (e: Exception) {
+                Log.e(TAG, "log record ${l.event} not queued", e)
+                throw e
+            }
+        }
+        // commit, not apply: the process may be killed at any time, and then they would be sent twice.
+        if (newest != null && newest != last) prefs.edit().putLong("exit_time", newest).commit()
     }
 
     private fun queueLogs(logs: List<LogEntry>) {
