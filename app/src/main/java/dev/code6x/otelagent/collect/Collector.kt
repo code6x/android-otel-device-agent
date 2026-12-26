@@ -42,6 +42,7 @@ object Collectors {
             ThermalCollector(c),
             LocationCollector(c, handler, { config().let { if (it.collector(LocationCollector.NAME).enabled) it.location else null } }) { readAgain(LocationCollector.NAME) },
             EnvironmentCollector(c),
+            MotionCollector(c, handler, { config().collector(MotionCollector.NAME).intervalSeconds }) { readAgain(MotionCollector.NAME) },
             AppsCollector(shell) { config().packages("apps") },
             BootReasonCollector(c, shell),
             BatteryStatsCollector(c, shell) { config().collector("batterystats").intervalSeconds },

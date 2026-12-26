@@ -3,6 +3,7 @@ package dev.code6x.otelagent.config
 import dev.code6x.otelagent.collect.AppNetworkHistory
 import dev.code6x.otelagent.collect.EnvironmentCollector
 import dev.code6x.otelagent.collect.LocationCollector
+import dev.code6x.otelagent.collect.MotionCollector
 import java.time.LocalDate
 
 /** When the timer may wake the CPU for a reading. See the README for what each value costs. */
@@ -167,7 +168,10 @@ data class AgentConfig(
         )
         /** Those with a list of packages. */
         val PACKAGE_COLLECTORS = listOf("apps", "app_exits", "app_usage", "app_battery")
-        val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME, LocationCollector.NAME, EnvironmentCollector.NAME) + SHELL_COLLECTORS
+        val COLLECTORS = listOf(
+            "battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME,
+            LocationCollector.NAME, EnvironmentCollector.NAME, MotionCollector.NAME,
+        ) + SHELL_COLLECTORS
     }
 }
 

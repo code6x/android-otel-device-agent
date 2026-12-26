@@ -218,6 +218,7 @@ Android API it is read from, minimum Android version) is in the
 - `thermal` (on): thermal status and headroom
 - `location` (off): where the phone is, see [Location](#location-optional)
 - `environment` (off): light, air pressure, temperature and humidity around the phone, from the sensors that it has. Needs no permission
+- `motion` (off): how often the phone was moved, for example for a phone that should stay in its place. Needs no permission
 - `apps` ¹ (off): is each configured package running
 - `boot_reason` ¹ (off): boot and last shutdown reason; one log record per boot
 - `batterystats` ¹ (off): no metric; one log record after a boot or a gap, with the battery history
@@ -285,6 +286,7 @@ default. Example (all keys):
     "device":  { "enabled": true, "interval": 300 },
     "thermal": { "enabled": false },
     "environment": { "enabled": false, "interval": 60 },
+    "motion": { "enabled": false, "interval": 60 },
     "apps":            { "enabled": false, "interval": 60, "packages": "com.example.a, com.example.b" },
     "boot_reason":     { "enabled": false, "interval": 60 },
     "batterystats":    { "enabled": false, "interval": 60 },
@@ -322,7 +324,7 @@ default. Example (all keys):
 | `exporter.compression` | `none` | `none` or `gzip`, for metrics and logs. `gzip` sends less data (useful on a metered network); the receiver must accept `Content-Encoding: gzip`. Try it first: a receiver that cannot read it may answer 400, and the app then drops that data. It also holds for data that already waits in the queue |
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
-| `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal`. `location` and `environment` are `false` |
+| `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal`. `location`, `environment` and `motion` are `false` |
 | `collectors.NAME.enabled` | `false` | The [shell collectors](#shell-collectors-optional): NAME is `apps`, `boot_reason`, `batterystats`, `thermal_sensors`, `app_exits`, `app_usage`, `app_battery`, `storage_health`, `thermal_zones` or `charger` (the last three only with root) |
 | `collectors.apps.packages` | empty | Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
 | `collectors.app_exits.packages`, `collectors.app_usage.packages`, `collectors.app_battery.packages` | empty | The same for these collectors: each has a list of its own |
@@ -711,7 +713,7 @@ readings come does not keep the CPU awake all the time. Without the
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock, except for the start and end of
 [battery save mode](#battery-save-mode), for the [location](#location-optional) (a request, and a move with `move_max_age`), for
-the second in which `environment` reads its sensors, and for this:
+the second in which `environment` reads its sensors, for a move of the phone when `motion` is on, and for this:
 
 When the charger is connected or taken off, the app reads the battery at once (when the
 collector `battery` is on), and keeps the CPU awake until this is sent, for one minute at

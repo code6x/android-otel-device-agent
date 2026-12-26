@@ -65,8 +65,8 @@ import java.util.concurrent.TimeUnit
  * - waking: an exact alarm (setExactAndAllowWhileIdle) and a short wake lock for each tick;
  *   without the exact-alarm permission, a partial wake lock held between ticks instead.
  * - not waking: a Handler timer; it stops while the CPU sleeps, so readings may come late.
- *   No alarm and no wake lock then, but for the reading after a plug or unplug, and for the position
- *   after a move (`move_max_age`).
+ *   No alarm and no wake lock then, but for the reading after a plug or unplug, for a move of the phone
+ *   (`motion`), and for the position after it (`move_max_age`).
  * In battery save mode ([BatterySave]) other values are in use: see [effective]. The readings at its
  * start and end take the short wake lock in any case.
  */
