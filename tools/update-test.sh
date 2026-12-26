@@ -5,7 +5,7 @@
 # Needs one running emulator with root (a "default" or "google_apis" image; ANDROID_SERIAL when there
 # are more), curl, python3, and a VictoriaMetrics on this computer:
 #   docker run -d --rm -p 127.0.0.1:8428:8428 victoriametrics/victoria-metrics:v1.156.0
-# It REMOVES the app and its data from the emulator first. It takes about one minute.
+# It REMOVES the app and its data from the emulator first. It takes less than two minutes.
 set -uo pipefail
 [ $# -eq 2 ] || { echo "usage: $0 OLD.apk NEW.apk" >&2; exit 64; }
 OLD=$1 NEW=$2 PORT=${VM_PORT:-8428}
@@ -47,9 +47,11 @@ start=$(date +%s); sleep 12
 old=$(version); echo "old     $old"
 
 network disable
-until_true 60 waiting 2 || stop "no data waits while the network is off"
+# Enough files that a lost queue makes a gap over the limit below.
+until_true 90 waiting 4 || stop "no data waits while the network is off"
 queue > "$T/before"; before=$(config)
 adb install -r -g "$NEW" | grep -q Success || stop "the new APK does not install over the old one"
+updated=$(date +%s)
 until_true 30 foreground; check "the service runs again by itself" foreground
 sleep 5; echo "new     $(version)"
 queue > "$T/after"
@@ -59,10 +61,10 @@ check "the config file is the same" [ -n "$before" -a "$before" = "$(config)" ]
 
 network enable
 until_true 60 drained; check "the queue is empty after the network is back" drained
-sleep 5; curl -s "$VM/internal/force_flush"
+sleep 12; curl -s "$VM/internal/force_flush"
 curl -s "$VM/api/v1/export" --data-urlencode "match[]={__name__=\"system.uptime\",device.id=\"$ID\"}" \
   -d "start=$start" -d "end=$(($(date +%s) + 1))" > "$T/points"
-python3 -I - "$T/points" << 'Y' || failed=1
+python3 -I - "$T/points" "$updated" << 'Y' || failed=1
 import json, sys
 t = []
 for line in open(sys.argv[1]):
@@ -70,8 +72,9 @@ for line in open(sys.argv[1]):
 t.sort()
 gap = max((b - a for a, b in zip(t, t[1:])), default=0) / 1000
 twice = len(t) - len(set(t))
-good = len(t) >= 4 and gap <= 30 and not twice
-print("ok     " if good else "FAILED ", f"{len(t)} readings arrived, largest gap {gap:.1f} s (interval 10 s), {twice} sent twice")
+new = sum(x >= int(sys.argv[2]) * 1000 for x in t)
+good = new >= 2 and len(t) > new and gap <= 30 and not twice
+print("ok     " if good else "FAILED ", f"{len(t)} readings arrived, {new} of them from after the update, largest gap {gap:.1f} s (interval 10 s), {twice} sent twice")
 sys.exit(not good)
 Y
 crash=$(adb logcat -d -s AndroidRuntime:E | grep -c "Process: $P")

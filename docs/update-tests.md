@@ -2,8 +2,8 @@
 
 Does an update keep the config, the waiting data and the running service?
 
-`tools/update-test.sh OLD.apk NEW.apk` tests this on an emulator in about one
-minute. The release workflow runs it for each release. The first test below was
+`tools/update-test.sh OLD.apk NEW.apk` tests this on an emulator in less
+than two minutes. The release workflow runs it for each release. The first test below was
 done by hand.
 
 ## v0.1.0 to v0.2.0, 2026-12-26

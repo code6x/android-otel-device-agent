@@ -13,7 +13,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}
+  # Only one run waits in a group: a dry run must not push out a release.
+  group: ${{ github.workflow }}-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:

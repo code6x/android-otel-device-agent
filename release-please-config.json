@@ -5,6 +5,7 @@
   "bump-minor-pre-major": true,
   "draft": true,
   "force-tag-creation": true,
+  "always-update": true,
   "changelog-sections": [
     { "type": "feat", "section": "New" },
     { "type": "fix", "section": "Fixed" },

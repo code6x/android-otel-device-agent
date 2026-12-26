@@ -8,9 +8,15 @@ requests. The workflow is `.github/workflows/release.yml`.
 
 1. **Read the release pull request.** It is open whenever `main` has something
    to release, and it updates itself. It holds the new version and the notes.
-   To change a line, edit the title of that pull request before it is merged;
-   later, put a `BEGIN_COMMIT_OVERRIDE` block in its description (see the
-   release-please docs).
+   To change a line, edit the title of that pull request before it is merged.
+   After that, put this at the end of its description, and run the last run of
+   the workflow on `main` again (or wait for the next merge):
+
+   ```text
+   BEGIN_COMMIT_OVERRIDE
+   fix: the better text
+   END_COMMIT_OVERRIDE
+   ```
 2. **Merge it.** This is the decision to release. The workflow then:
    - makes the tag `vX.Y.Z` and a draft release;
    - runs the unit tests, and builds the APK twice in two folders: both must be
@@ -39,10 +45,16 @@ Published releases are immutable: nobody can change the files or move the tag.
 **Dry run:** `gh workflow run release.yml` builds, signs and tests `main` with
 the last version, and publishes nothing. Do it after a change of the workflow.
 
-**When a job fails,** the release stays a draft and nobody sees it. For a
-network problem, run the failed jobs again. For anything else: fix it in a pull
-request, delete the draft, and release the next version. The tag of the failed
-one stays unused.
+**When a job fails,** the release stays a draft and nobody sees it.
+
+- For a network problem: **Re-run failed jobs**. Never "Re-run all jobs": then
+  release-please finds nothing to release, all other jobs are skipped, and the
+  run is green.
+- For anything else: fix it in a pull request, delete the draft, and release the
+  next version. The tag of the failed one stays unused. The next notes start
+  after that tag, so give the pull request of the repair an override block (see
+  step 1) with all `feat:` and `fix:` lines of the failed version, and one for
+  the repair. Without a `feat:` or `fix:` line there is no new version.
 
 ## Setup
 
@@ -65,11 +77,17 @@ Once per repository.
    can install a new version. The workflow refuses a key with another
    certificate than the one of the releases so far.
 3. **GitHub App** with write access to contents and pull requests, installed on
-   this repository: its client ID in the variable `RELEASE_APP_CLIENT_ID`, and
-   a private key in the secret `RELEASE_APP_PRIVATE_KEY` of the environment.
-   With the normal token of a workflow, CI would not run on the release pull
-   request. Without the variable, the job `release-please` is skipped.
-4. **Rules:** `PR title` is a required check of `main`. Only the App may make
+   this repository: its client ID in the **repository** variable
+   `RELEASE_APP_CLIENT_ID`, and a private key in the secret
+   `RELEASE_APP_PRIVATE_KEY` of the environment. With the normal token of a
+   workflow, CI would not run on the release pull request. Without the
+   variable, the job `release-please` is skipped.
+4. **Labels** `autorelease: pending` and `autorelease: tagged`. release-please
+   finds its own pull request by them, and the App may not make labels.
+5. **Squash merges** take the title of the pull request and no text:
+   `gh api -X PATCH repos/OWNER/REPO -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=BLANK`.
+   Otherwise a pull request with one commit takes the title of that commit.
+6. **Rules:** `PR title` is a required check of `main`. Only the App may make
    tags `v*`, and nobody may move or delete them.
 
 To make a key:
