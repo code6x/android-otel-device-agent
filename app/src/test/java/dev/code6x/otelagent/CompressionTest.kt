@@ -70,7 +70,7 @@ class CompressionTest {
     private fun unpack(b: ByteArray) = GZIPInputStream(b.inputStream()).use { it.readBytes() }
 
     @Test fun withoutCompressionTheBodyIsSentAsItIs() {
-        assertEquals(200, HttpPoster.post(target(gzip = false), body))
+        assertEquals(200, HttpPoster().post(target(gzip = false), body))
         val r = requests.single()
         assertNull(r.headers["content-encoding"])
         assertEquals(listOf("application/x-protobuf"), r.headers["content-type"])
@@ -79,7 +79,7 @@ class CompressionTest {
     }
 
     @Test fun withGzipTheBodyUnpacksToTheSameBytes() {
-        assertEquals(200, HttpPoster.post(target(gzip = true), body))
+        assertEquals(200, HttpPoster().post(target(gzip = true), body))
         val r = requests.single()
         assertEquals(listOf("gzip"), r.headers["content-encoding"])
         assertEquals(listOf("application/x-protobuf"), r.headers["content-type"])
@@ -90,7 +90,7 @@ class CompressionTest {
 
     /** The header must say what the body is, whatever `exporter.headers` holds. */
     @Test fun aContentEncodingHeaderFromTheConfigDoesNotHideGzip() {
-        HttpPoster.post(target(gzip = true, mapOf("content-encoding" to "identity")), body)
+        HttpPoster().post(target(gzip = true, mapOf("content-encoding" to "identity")), body)
         assertEquals(listOf("gzip"), requests.single().headers["content-encoding"])
     }
 
