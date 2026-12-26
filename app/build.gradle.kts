@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Release version: -PversionName=0.1.0 (the release workflow passes the tag).
+// Release version: -PversionName=0.1.0 (the release workflow passes it).
 // versionCode is made from it: 0.1.0 -> 100, 1.2.3 -> 10203.
 val appVersionName = (findProperty("versionName") as String?) ?: "0.1.0-dev"
 val appVersionCode = appVersionName.substringBefore('-').split('.').let { p ->

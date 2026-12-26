@@ -1,5 +1,11 @@
 # android-otel-device-agent
 
+> This page describes `main`, which can have more than the newest release.
+> For the app you installed, pick its version in the list of
+> [releases](https://github.com/code6x/android-otel-device-agent/releases) and
+> open the docs there. The newest one is in
+> [this folder](https://github.com/code6x/android-otel-device-agent/tree/v0.2.0). <!-- x-release-please-version -->
+
 An Android app that reads **device health** (battery, power, boot, network,
 memory and storage, thermal) and sends it over **OTLP/HTTP** (OpenTelemetry)
 to any OTLP receiver. It keeps the data on disk while the network is down,

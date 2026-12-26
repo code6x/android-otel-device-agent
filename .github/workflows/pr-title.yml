@@ -1,0 +1,28 @@
+# A squash merge takes the pull request title as its commit message, and release-please makes the
+# version and the release notes from these messages (docs/release.md).
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|perf|revert|docs|chore|ci|test|refactor|build)(\([^()[:space:]]+\))?!?: [^[:space:]].*$'
+          if [[ "$TITLE" != *$'\n'* && "$TITLE" =~ $re ]]; then echo ok; exit 0; fi
+          echo '::error::The title must look like "feat: add X" or "fix: Y". Types: feat, fix, perf, revert, docs, chore, ci, test, refactor, build.'
+          exit 1

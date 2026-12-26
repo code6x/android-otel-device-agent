@@ -2,6 +2,10 @@
 
 Does an update keep the config, the waiting data and the running service?
 
+`tools/update-test.sh OLD.apk NEW.apk` tests this on an emulator in less
+than two minutes. The release workflow runs it for each release. The first test below was
+done by hand.
+
 ## v0.1.0 to v0.2.0, 2026-12-26
 
 Emulator, Android 15 (API 35, x86_64). Receiver: a throw-away VictoriaMetrics
@@ -25,4 +29,10 @@ Steps:
 | Queue after the network came back | Empty |
 | `system.uptime` in the receiver | Points from both versions, largest gap 10.1 s, no time sent twice |
 
-Not tested here: a real phone.
+The same test with the two published APKs, on the same day, gave the same
+result: nothing lost, largest gap 10.0 s.
+
+On a real phone (Redmi Note 12S, HyperOS 2, Android 15), the update of the
+published v0.1.0 to v0.2.0 kept the config and the service started by itself;
+26 s between the last reading of the old version and the first of the new one.
+Data that waits in the queue was not tested there.

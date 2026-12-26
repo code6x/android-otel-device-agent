@@ -1,55 +1,195 @@
-# Builds a signed release APK and puts it on GitHub Releases. Runs on a tag v1.2.3.
-# The signing key comes from the repo secrets (docs/release.md). Without them the job fails:
-# it never publishes an unsigned APK.
+# How a release works: docs/release.md.
+# On each push to main, release-please keeps one release pull request up to date. When that is
+# merged, this workflow builds, signs and tests the APK, and publishes it as a pre-release.
+# Started by hand (Run workflow), it does the same without publishing: a dry run.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
-permissions:
-  contents: write
+# Each job asks only for what it needs.
+permissions: {}
+
+concurrency:
+  # Only one run waits in a group: a dry run must not push out a release.
+  group: ${{ github.workflow }}-${{ github.event_name }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  release-please:
+    # Skipped until the GitHub App is set up (docs/release.md).
+    if: github.event_name == 'push' && vars.RELEASE_APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only main may use this environment, so no other branch can read its secrets.
+    environment: release
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      # The App's token, not GITHUB_TOKEN: with that one, CI would not run on the release pull request.
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
 
-      - uses: actions/setup-java@v5
+  # Tests and builds. It has no secret and can only read the repository.
+  build:
+    needs: release-please
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.release_created == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name && format('refs/tags/{0}', needs.release-please.outputs.tag_name) || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v5
-
-      - name: Decode the keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      - name: Version
+        id: version
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then echo "::error::KEYSTORE_B64 is not set (docs/release.md)"; exit 1; fi
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-
+          set -euo pipefail
+          VERSION="$(jq -r '."."' .release-please-manifest.json)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no version X.Y.Z in the manifest"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Test and build
         env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./gradlew --no-build-cache :app:testDebugUnitTest :app:assembleRelease -PversionName="$VERSION"
+      - name: Build again in another folder, and compare
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/again"
+          git archive HEAD | tar x -C "$RUNNER_TEMP/again"
+          (cd "$RUNNER_TEMP/again" && ./gradlew --no-build-cache :app:assembleRelease -PversionName="$VERSION")
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          cmp "$APK" "$RUNNER_TEMP/again/$APK"
+          sha256sum "$APK"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  # The only job with the signing key. It runs no code of the repository and none of its dependencies.
+  sign:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+      - name: Sign
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          # The certificate of all releases. It is public: every APK holds it.
+          CERT_SHA256: 206747b5d1d1198b6776a480735e16ab48d6dc5f5f3a5d5fe015ae682abb1220
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease -PversionName="$VERSION"
-          cp app/build/outputs/apk/release/app-release.apk "android-otel-device-agent-$VERSION.apk"
+          set -euo pipefail
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::KEYSTORE_B64 is not set (docs/release.md)"; exit 1; }
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          APK="android-otel-device-agent-$VERSION.apk"
+          KEYSTORE="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          (umask 077; base64 -d <<< "$KEYSTORE_B64" > "$KEYSTORE")
+          mkdir out
+          # Only add the signature block, so that anyone can compare the APK with an own build:
+          # no v1 signature (it adds files; Android 8+ does not need it) and no new alignment.
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" \
+            --key-pass env:KEY_PASSWORD --alignment-preserved true --v1-signing-enabled false --v4-signing-enabled false \
+            --out "out/$APK" app-release-unsigned.apk
+          "$APKSIGNER" verify --print-certs "out/$APK" | tee certs.txt
+          grep -q "certificate SHA-256 digest: $CERT_SHA256\$" certs.txt || { echo "::error::signed with another key"; exit 1; }
+          (cd out && sha256sum "$APK" > "$APK.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: out/
+          if-no-files-found: error
 
-      - name: Check the signature
-        run: |
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs "android-otel-device-agent-${GITHUB_REF_NAME#v}.apk"
-
-      - name: Publish
+  # Installs the signed APK over the newest release on an emulator (tools/update-test.sh).
+  update-test:
+    needs: [release-please, build, sign]
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name && format('refs/tags/{0}', needs.release-please.outputs.tag_name) || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: new
+      - name: Get the newest release, start a receiver, allow KVM
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK="android-otel-device-agent-${GITHUB_REF_NAME#v}.apk"
-          sha256sum "$APK" > "$APK.sha256"
-          gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" --title "$GITHUB_REF_NAME" --generate-notes
+          set -euo pipefail
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir old
+          docker run -d -p 127.0.0.1:8428:8428 victoriametrics/victoria-metrics:v1.156.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: false
+          script: tools/update-test.sh old/*.apk new/*.apk
+
+  # Puts the tested files on the draft release and publishes it as a pre-release.
+  publish:
+    needs: [release-please, sign, update-test]
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          sha256sum --strict -c ./*.sha256
+          # First the files, then publish: nobody can change a release after that (immutable releases).
+          gh release upload "$TAG" ./*.apk ./*.apk.sha256 --clobber
+          gh release edit "$TAG" --draft=false --prerelease
