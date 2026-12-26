@@ -4,7 +4,7 @@
 > For the app you installed, pick its version in the list of
 > [releases](https://github.com/code6x/android-otel-device-agent/releases) and
 > open the docs there. The newest one is in
-> [this folder](https://github.com/code6x/android-otel-device-agent/tree/v0.4.0). <!-- x-release-please-version -->
+> [this folder](https://github.com/code6x/android-otel-device-agent/tree/v0.4.1). <!-- x-release-please-version -->
 
 An Android app that reads **device health** (battery, power, boot, network,
 memory and storage, thermal) and sends it over **OTLP/HTTP** (OpenTelemetry)
