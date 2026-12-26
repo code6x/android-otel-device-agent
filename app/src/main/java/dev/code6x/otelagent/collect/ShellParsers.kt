@@ -25,6 +25,9 @@ object ShellParsers {
         "speaker", "ambient", "pogo",
     )
 
+    /** Types in the same list that are no temperature: battery voltage (mV), current (mA) and level (%). */
+    private val NOT_TEMPERATURE = 6..8
+
     /** The "Current temperatures from HAL" block of `dumpsys thermalservice`. */
     fun temperatures(dump: String): List<Temperature> {
         val out = mutableListOf<Temperature>()
@@ -38,6 +41,7 @@ object ShellParsers {
             val m = TEMPERATURE.find(line) ?: continue
             val v = m.groupValues[1].toDoubleOrNull()?.takeIf { !it.isNaN() } ?: continue
             val t = m.groupValues[2].toInt()
+            if (t in NOT_TEMPERATURE) continue
             out += Temperature(m.groupValues[3], TYPES.getOrNull(t) ?: t.toString(), v)
         }
         return out

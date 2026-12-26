@@ -3,6 +3,7 @@ package dev.code6x.otelagent
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.Poster
 import dev.code6x.otelagent.export.QueueSender
+import dev.code6x.otelagent.export.SendResult
 import dev.code6x.otelagent.export.Target
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -13,6 +14,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 class QueueTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -43,6 +46,61 @@ class QueueTest {
         assertEquals(listOf<Byte>(3, 4), q.files().map { it.readBytes()[0] })
         assertEquals(200, q.sizeBytes())
         assertEquals(3, q.dropped)
+    }
+
+    @Test fun aBodyLargerThanTheCapDropsOnlyItself() {
+        val q = queue(maxBytes = 250)
+        q.add(ByteArray(100) { 1 })
+        now += 1000
+        q.add(ByteArray(251) { 2 })
+        assertEquals(listOf<Byte>(1), q.files().map { it.readBytes()[0] })
+        assertEquals(1, q.dropped)
+        // The same when a new config makes the cap smaller than a file that waits.
+        now += 1000
+        q.add(ByteArray(120) { 3 })
+        now += 1000
+        q.add(ByteArray(10) { 4 })
+        q.maxBytes = 115
+        assertEquals(1, q.trim())
+        assertEquals(listOf<Byte>(1, 4), q.files().map { it.readBytes()[0] })
+    }
+
+    @Test(timeout = 10_000) fun aSecondSenderDoesNotSendOrWaitWhileOneSends() {
+        // Stop and Start during a slow send: the old and the new service have their own objects.
+        val dir = tmp.newFolder()
+        fun newQueue() = FileQueue(dir, 1000, 3_600_000) { now }
+        newQueue().add(byteArrayOf(1))
+        val inPost = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        var oldResult: SendResult? = null
+        val old = thread {
+            oldResult = QueueSender(newQueue(), Poster { _, _ -> inPost.countDown(); answer.await(); 200 }).drain(target)
+        }
+        try {
+            inPost.await()
+            var posts = 0
+            val r = QueueSender(newQueue(), Poster { _, _ -> posts++; 200 }).drain(target)
+            assertEquals(0, posts)
+            assertEquals(1, r.left)
+        } finally {
+            answer.countDown()
+        }
+        old.join()
+        assertEquals(1, oldResult!!.sent)
+    }
+
+    @Test fun aStoppedSenderSendsNoMoreFiles() {
+        val q = queue()
+        repeat(3) { q.add(byteArrayOf(it.toByte())) }
+        lateinit var sender: QueueSender
+        sender = QueueSender(q, Poster { _, _ -> sender.stopped = true; 200 })
+        val r = sender.drain(target)
+        assertEquals(1, r.sent)
+        assertEquals(2, r.left)
+        assertEquals(0, sender.drain(target).sent)
+        // The queue of a stopped service may have an old, smaller cap: it must not trim either.
+        q.maxBytes = 1
+        assertEquals(2, sender.drain(target).left)
     }
 
     @Test fun maxAgeDropsOldFiles() {

@@ -34,6 +34,7 @@ import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.ConfigStore
+import dev.code6x.otelagent.config.ExporterConfig
 import dev.code6x.otelagent.config.LoadedConfig
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.OtlpEncoder
@@ -57,7 +58,8 @@ class AgentService : Service() {
     private lateinit var handler: Handler
     private lateinit var sendExecutor: ScheduledExecutorService
     private lateinit var store: ConfigStore
-    private lateinit var loaded: LoadedConfig
+    /** Changed on the tick thread, read by the send thread too. */
+    @Volatile private lateinit var loaded: LoadedConfig
     private lateinit var encoder: OtlpEncoder
     private lateinit var metricQueue: FileQueue
     private lateinit var logQueue: FileQueue
@@ -147,6 +149,8 @@ class AgentService : Service() {
         Log.w(TAG, "service destroyed")
         destroyed = true
         instance = null
+        metricSender.stopped = true
+        logSender.stopped = true
         cancelAlarm()
         handler.removeCallbacksAndMessages(null)
         // On the tick thread, after an updateOpamp() that may still run there.
@@ -360,8 +364,8 @@ class AgentService : Service() {
             val attrs = mutableMapOf("device.boot.time" to now.bootTimeS.toString())
             now.bootCount?.let { attrs["device.boot.count"] = it.toString() }
             try {
-                logQueue.add(encoder.log("device.boot", "device boot", attrs, now.bootTimeS * 1000, System.currentTimeMillis()))
-                Log.i(TAG, "boot record queued (boot count ${now.bootCount})")
+                val f = logQueue.add(encoder.log("device.boot", "device boot", attrs, now.bootTimeS * 1000, System.currentTimeMillis()))
+                Log.i(TAG, "boot record ${if (f == null) "dropped, too large" else "queued"} (boot count ${now.bootCount})")
             } catch (e: Exception) {
                 Log.e(TAG, "boot record not queued", e)
             }
@@ -376,16 +380,17 @@ class AgentService : Service() {
         if (logs.isEmpty() || loaded.config.exporter.logsEndpoint.isEmpty()) return
         for (l in logs) {
             try {
-                logQueue.add(encoder.log(l.event, l.body, l.attributes, l.timeMs, System.currentTimeMillis()))
-                Log.i(TAG, "log record queued: ${l.event}")
+                val f = logQueue.add(encoder.log(l.event, l.body, l.attributes, l.timeMs, System.currentTimeMillis()))
+                Log.i(TAG, "log record ${if (f == null) "dropped, too large" else "queued"}: ${l.event}")
             } catch (e: Exception) {
                 Log.e(TAG, "log record ${l.event} not queued", e)
             }
         }
     }
 
-    private fun target(url: String): Target? =
-        if (url.isEmpty()) null else Target(url, loaded.config.exporter.headers, loaded.config.exporter.timeoutSeconds)
+    /** Address and headers from the same config: a reload during a send must not mix two of them. */
+    private fun target(url: String, exporter: ExporterConfig): Target? =
+        if (url.isEmpty()) null else Target(url, exporter.headers, exporter.timeoutSeconds)
 
     private fun sendNow(after: (() -> Unit)?) {
         try {
@@ -403,15 +408,17 @@ class AgentService : Service() {
 
     private fun drainAll() {
         try {
-            val cfg = loaded.config
-            val r = metricSender.drain(target(cfg.exporter.endpoint))
+            val exporter = loaded.config.exporter
+            val r = metricSender.drain(target(exporter.endpoint, exporter))
             if (!r.idle) {
                 AgentState.lastExportMs = System.currentTimeMillis()
                 AgentState.lastExportResult = r.text()
                 Log.i(TAG, "send: ${AgentState.lastExportResult}, ${r.left} files wait")
             }
-            if (cfg.exporter.logsEndpoint.isNotEmpty()) {
-                val l = logSender.drain(target(cfg.exporter.logsEndpoint))
+            // Read again: the config may have changed during a slow send of the metrics.
+            val logExporter = loaded.config.exporter
+            if (logExporter.logsEndpoint.isNotEmpty()) {
+                val l = logSender.drain(target(logExporter.logsEndpoint, logExporter))
                 if (!l.idle) {
                     AgentState.lastLogExportMs = System.currentTimeMillis()
                     AgentState.lastLogExportResult = l.text()
