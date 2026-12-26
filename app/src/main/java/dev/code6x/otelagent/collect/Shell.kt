@@ -55,7 +55,7 @@ enum class ShellCommand(vararg args: String, val timeoutMs: Long = 10_000, val r
 }
 
 /** No command can run now. Normal, for example, after a boot before Shizuku is started again. */
-class ShellNotAvailable(text: String) : IOException("not available: $text")
+class ShellNotAvailable(text: String) : NotAvailable(text)
 
 /** Runs a [ShellCommand] with more rights than the app has. */
 interface Shell {

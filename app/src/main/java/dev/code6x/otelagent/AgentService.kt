@@ -30,10 +30,11 @@ import dev.code6x.otelagent.collect.Collector
 import dev.code6x.otelagent.collect.CollectorShell
 import dev.code6x.otelagent.collect.Collectors
 import dev.code6x.otelagent.collect.ExitReasons
+import dev.code6x.otelagent.collect.LocationCollector
 import dev.code6x.otelagent.collect.LogEntry
+import dev.code6x.otelagent.collect.NotAvailable
 import dev.code6x.otelagent.collect.PhonePower
 import dev.code6x.otelagent.collect.RootShell
-import dev.code6x.otelagent.collect.ShellNotAvailable
 import dev.code6x.otelagent.collect.ShizukuShell
 import dev.code6x.otelagent.collect.states
 import dev.code6x.otelagent.collect.Metrics
@@ -103,6 +104,9 @@ class AgentService : Service() {
     /** The OpAMP client; null when OpAMP is off. Changed only on the tick thread. */
     @Volatile private var opamp: OpampAgent? = null
 
+    /** The notification says that the location is read: the person with the phone must be able to see it. */
+    @Volatile private var showsLocation = false
+
     /** Set in onDestroy; a tick still running then must not set an alarm or take a lock. */
     @Volatile private var destroyed = false
 
@@ -163,7 +167,7 @@ class AgentService : Service() {
         )
         store = ConfigStore(this)
         shell = CollectorShell(ShizukuShell, RootShell(rootMemory(), SystemClock::elapsedRealtime, onState = ::onRoot))
-        collectors = Collectors.create(this, shell) { effective }
+        collectors = Collectors.create(this, shell, handler, ::readAgain) { effective }
         val queueRoot = File(filesDir, "queue")
         metricQueue = FileQueue(File(queueRoot, "metrics"), 0, 0)
         logQueue = FileQueue(File(queueRoot, "logs"), 0, 0)
@@ -212,6 +216,7 @@ class AgentService : Service() {
         // On the tick thread, after a tick or an updateOpamp() that may still run there.
         handler.post {
             shell.root.close()
+            collectors.forEach { it.close() }
             opamp?.stop()
             opamp = null
             AgentState.opampStatus = "off"
@@ -289,6 +294,15 @@ class AgentService : Service() {
             q.maxAgeMs = cfg.buffer.maxAgeSeconds * 1000
         }
         plan.reset()
+        collectors.forEach { it.configChanged() }
+        // The screen must not go on showing the values of a collector that is off, for example a position.
+        AgentState.collectors.keys.retainAll(cfg.collectors.filterValues { it.enabled }.keys)
+        val location = cfg.collector(LocationCollector.NAME).enabled
+        if (location != showsLocation) {
+            showsLocation = location
+            // After the end of the service nobody would take it away again.
+            if (!destroyed) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+        }
         Log.i(TAG, "config: endpoint ${if (cfg.exporter.endpoint.isEmpty()) "not set" else "set"}, " +
             "wake_policy=${cfg.wakePolicy.key}, battery_save=${cfg.batterySave.policy.key}, collectors on: " +
             cfg.collectors.filter { it.value.enabled }.keys.joinToString() +
@@ -362,6 +376,7 @@ class AgentService : Service() {
             val l = BatterySave.log(on != null, change, phone.level, wall)
             Log.i(TAG, l.body)
             queueLogs(listOf(l))
+            collectors.forEach { it.configChanged() }
             lockForSend()
         }
         // commit, not apply: the process may be killed at any time, and then the record would be sent twice.
@@ -372,6 +387,14 @@ class AgentService : Service() {
     @Synchronized
     private fun lockForSend() {
         if (!destroyed) tickLock.acquire(60_000)
+    }
+
+    /** On the tick thread: the collector [name] has something new. Keeps the CPU awake until it is sent. */
+    private fun readAgain(name: String) {
+        if (destroyed) return
+        lockForSend()
+        plan.readAgain(name)
+        tick()
     }
 
     private fun tick() {
@@ -395,7 +418,7 @@ class AgentService : Service() {
                     readings += r
                     AgentState.collectors[c.name] = AgentState.CollectorState(wall, r, null)
                     queueLogs(c.takeLogs())
-                } catch (e: ShellNotAvailable) {
+                } catch (e: NotAvailable) {
                     Log.w(TAG, "collector ${c.name}: ${e.message}")
                     AgentState.collectors[c.name] = AgentState.CollectorState(wall, emptyList(), e.message)
                 } catch (e: Exception) {
@@ -603,21 +626,24 @@ class AgentService : Service() {
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_MIN))
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification())
+        }
+    }
+
+    private fun notification(): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        val n = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notification_text))
+            .setContentText(getString(if (showsLocation) R.string.notification_text_location else R.string.notification_text))
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentIntent(open)
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, n)
-        }
     }
 
     companion object {

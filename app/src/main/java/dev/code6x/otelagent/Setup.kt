@@ -10,14 +10,24 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import dev.code6x.otelagent.collect.LocationCollector
+import dev.code6x.otelagent.config.AgentConfig
+import dev.code6x.otelagent.config.LocationConfig
 
 /** One line of the setup checklist. [done] is null when the app cannot read the setting. */
-data class SetupItem(val title: String, val help: String, val done: Boolean?, val open: Intent?)
+data class SetupItem(
+    val title: String,
+    val help: String,
+    val done: Boolean?,
+    val open: Intent?,
+    /** The button asks for these; [open] is for a user who said no before, as Android then does not ask again. */
+    val permissions: List<String> = emptyList(),
+)
 
 /** The setup checklist: the phone settings that keep the service alive and on time. */
 object Setup {
-    /** [mayWake]: [dev.code6x.otelagent.config.AgentConfig.mayWake]. */
-    fun items(context: Context, mayWake: Boolean): List<SetupItem> {
+    fun items(context: Context, config: AgentConfig): List<SetupItem> {
+        val mayWake = config.mayWake
         val pkg = context.packageName
         val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
         val out = mutableListOf<SetupItem>()
@@ -46,6 +56,7 @@ object Setup {
                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$pkg")),
             )
         }
+        if (config.collector(LocationCollector.NAME).enabled) out += location(context, config.location, appInfo)
         val maker = Build.MANUFACTURER.lowercase()
         if (maker in setOf("oneplus", "oppo", "realme")) {
             out += SetupItem(
@@ -76,5 +87,25 @@ object Setup {
             null, Intent(Settings.ACTION_VPN_SETTINGS),
         )
         return out
+    }
+
+    /** One line for all steps: the button does the next one. */
+    private fun location(context: Context, cfg: LocationConfig, appInfo: Intent): SetupItem {
+        val missing = LocationCollector.missing(context, cfg)
+        val next = LocationCollector.permissions(cfg.precise)
+            .firstOrNull { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        return SetupItem(
+            "Location allowed all the time",
+            "The collector location is on: the app reads and sends where this phone is." +
+                missing?.let { " It $it." }.orEmpty(),
+            missing == null,
+            if (next == null) Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS) else appInfo,
+            when (next) {
+                null -> emptyList()
+                // From Android 12 on, the precise one alone is not asked for.
+                Manifest.permission.ACCESS_FINE_LOCATION -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION, next)
+                else -> listOf(next)
+            },
+        )
     }
 }

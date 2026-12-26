@@ -216,6 +216,7 @@ Android API it is read from, minimum Android version) is in the
   Needs [Usage access](docs/metrics.md#collector-app_network).
 - `device` (on): RAM and the space on `/data`
 - `thermal` (on): thermal status and headroom
+- `location` (off): where the phone is, see [Location](#location-optional)
 - `apps` ¹ (off): is each configured package running
 - `boot_reason` ¹ (off): boot and last shutdown reason; one log record per boot
 - `batterystats` ¹ (off): no metric; one log record after a boot or a gap, with the battery history
@@ -237,8 +238,8 @@ for each time the app was stopped since the last one (`device.agent.exit`: why, 
 ¹ A shell collector: off by default, see [Shell collectors](#shell-collectors-optional).
 ² A shell collector that needs [root](#root).
 
-The app does **not** collect the Wi-Fi name (SSID) or BSSID: Android needs the
-location permission for them.
+The app does **not** collect the Wi-Fi name (SSID) or BSSID, also when it has the
+location permission that Android needs for them.
 
 **Resource attributes** (on every metric and log record) include
 `service.name`, `service.version`, `device.id` (from the config; left out when
@@ -319,7 +320,7 @@ default. Example (all keys):
 | `exporter.compression` | `none` | `none` or `gzip`, for metrics and logs. `gzip` sends less data (useful on a metered network); the receiver must accept `Content-Encoding: gzip`. Try it first: a receiver that cannot read it may answer 400, and the app then drops that data. It also holds for data that already waits in the queue |
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
-| `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
+| `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal`. `location` is `false` |
 | `collectors.NAME.enabled` | `false` | The [shell collectors](#shell-collectors-optional): NAME is `apps`, `boot_reason`, `batterystats`, `thermal_sensors`, `app_exits`, `app_usage`, `app_battery`, `storage_health`, `thermal_zones` or `charger` (the last three only with root) |
 | `collectors.apps.packages` | empty | Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
 | `collectors.app_exits.packages`, `collectors.app_usage.packages`, `collectors.app_battery.packages` | empty | The same for these collectors: each has a list of its own |
@@ -327,6 +328,9 @@ default. Example (all keys):
 | `collectors.app_network.enabled` | `false` | Collect per-app network usage after Usage access is granted |
 | `collectors.app_network.backfill_start` | empty | First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
 | `collectors.battery.current_unit` | `auto` | Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
+| `collectors.location.mode` | `passive` | `passive` or `active`, see [Location](#location-optional) |
+| `collectors.location.max_age` | `900` | Only for `active`: seconds, 10–86400. When the newest position is older, the app asks for a new one |
+| `collectors.location.precision` | `approximate` | `approximate` (about a kilometre, no GPS) or `precise` (GPS too) |
 | `shell.access` | `shizuku` | How the shell collectors run their commands: `shizuku`, `root` (with `su`), or `auto` (root when it is given, else Shizuku). Only the local config can set it, not managed configurations or OpAMP. See [Root](#root) |
 | `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first. Allowed: 65536 to 1073741824 |
 | `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped. Allowed: 60 to 7776000 |
@@ -426,7 +430,7 @@ the admin changes them (no restart).
 
 | Key | Type | Sets |
 |---|---|---|
-| `config_json` | text | A whole config document, the same shape as the local file. The keys below win over it. `shell.access` in it is not used |
+| `config_json` | text | A whole config document, the same shape as the local file. The keys below win over it. `shell.access`, and what turns on or changes the [location](#location-optional), are not used |
 | `exporter_endpoint` | text | `exporter.endpoint` |
 | `interval` | number | `collectors.NAME.interval` of every collector |
 | `wake_policy` | choice | `wake_policy` |
@@ -485,7 +489,8 @@ with the name `""` (or as the only file).
   The last good config stays.
 - The app does not follow redirects of the OpAMP server: set the final address.
 - The OpAMP config may not change `opamp.*` keys (a server cannot cut itself
-  off), and not `shell.access` (only the user of the phone can give root). Such
+  off), not `shell.access` (only the user of the phone can give root), and nothing that turns on
+  or changes the [location](#location-optional). Such
   keys are left out with a warning, and the rest of the config is used. When
   OpAMP is turned off, or `opamp.endpoint` changes, the saved OpAMP
   config is not used either.
@@ -612,6 +617,54 @@ to start Shizuku after a boot. This is tested with Magisk on an emulator, but
 To take root back, choose `shizuku` in this app, and remove the app in the root
 manager.
 
+## Location (optional)
+
+The collector `location` sends the newest position that Android knows, with the time
+when it was measured. It is off by default. The [metrics reference](docs/metrics.md#collector-location)
+has the list of values.
+
+```json
+{
+  "collectors": {
+    "location": {"enabled": true, "mode": "active", "max_age": 900, "precision": "precise"}
+  }
+}
+```
+
+**`mode`:**
+
+| Value | What it does | Battery |
+|---|---|---|
+| `passive` (**default**) | Reads only what other apps or Android asked for. On a phone that nobody uses, there may be no new position for hours, or none at all | Nothing extra |
+| `active` | The same, and when the newest position is older than `max_age`, the app asks for a new one. A position of another app that is new enough saves the request | Each request keeps the CPU awake until the answer, for at most 30 seconds, or 60 when it asks two sources. With `precise`, the GPS runs for this time |
+
+- After a request that finds nothing, the next one comes after `max_age` too.
+- The app looks at the age when the collector reads. So a `max_age` shorter than
+  `collectors.location.interval` is the same as one of that length.
+- In [battery save mode](#battery-save-mode) the app makes no requests, and reads only what is there.
+
+**`precision`:** `approximate` asks only the network (Wi-Fi and mobile cells), and never the GPS. It
+sends the place rounded to about a kilometre, without altitude, speed and direction.
+Many phones without Google services have no such source: then only `precise` finds a position.
+When the app has only the approximate permission, Android gives it a new position every 10 minutes at
+most. On Android 8 to 10, `approximate`
+does not see the positions that the GPS found for other apps.
+
+**Permission:** Android must allow the location "all the time", or the app gets nothing in the
+background. The [setup checklist](#setup-checklist) leads there: on Android 11+ the user
+first allows it while the app is used, and then on a second screen all the time. Without the permission the
+collector sends nothing and the app screen says why. All other collectors go on.
+
+**Privacy:** a position says where a person lives, works and goes. So:
+
+- only the local config can turn the collector on, or change `mode`, `max_age` and
+  `precision`. Managed configurations and OpAMP can only turn it off, and set its interval. But they
+  can change `exporter.endpoint`, as for all other data: then the positions go there too;
+- the notification of the service says that the location is read;
+- the app never writes a position to the log of the phone;
+- the receiver stores each position for as long as it keeps its data. Tell the person who
+  carries the phone, and use `https://` for the endpoint.
+
 ## `wake_policy`: waking the CPU
 
 When the phone is on battery with the screen off, the CPU sleeps, and a
@@ -634,7 +687,7 @@ readings come does not keep the CPU awake all the time. Without the
 "Alarms & reminders" permission (Android 12+ may not grant it), it holds a
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock, except for the start and end of
-[battery save mode](#battery-save-mode) and for this:
+[battery save mode](#battery-save-mode), for a request of the [location](#location-optional), and for this:
 
 When the charger is connected or taken off, the app reads the battery at once (when the
 collector `battery` is on), and keeps the CPU awake until this is sent, for one minute at
@@ -663,7 +716,8 @@ or less. Then:
 - a collector reads at most every 15 minutes (`battery_save.interval`), all at
   the same moment, so there is one send for all of them;
 - the timer does not wake the CPU (`battery_save.wake_policy`), also when
-  `wake_policy` is `always`.
+  `wake_policy` is `always`;
+- the app asks for no position ([Location](#location-optional)).
 
 It ends on the charger, or when Battery Saver is off and the battery is 5 points
 above the level (25 %). The app checks the level at each reading; it sees the
@@ -698,6 +752,7 @@ the Android screen for each item where one exists.
 - **Alarms & reminders** (exact alarms) allowed, when `wake_policy` or
   `battery_save.wake_policy` is not `never` (Android 12+; on Android 14+ the user
   must allow it).
+- **Location allowed all the time**, when the collector [`location`](#location-optional) is on.
 - **OnePlus / OPPO** (OxygenOS, ColorOS): App info → Battery → **Allow
   background activity**. Without it the spike's app was frozen 2 minutes after
   start, even with a foreground service; the Doze allow-list did not help.

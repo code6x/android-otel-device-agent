@@ -61,6 +61,15 @@ object Metrics {
     val THERMAL_STATUS = MetricDef("device.thermal.status", "1", "Thermal status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown")
     val THERMAL_HEADROOM = MetricDef("device.thermal.headroom", "1", "Thermal headroom; 1.0 is where severe throttling starts")
 
+    // location (off by default)
+    val LOCATION_LATITUDE = MetricDef("device.location.latitude", "deg", "Latitude of the newest known position (WGS 84)")
+    val LOCATION_LONGITUDE = MetricDef("device.location.longitude", "deg", "Longitude of the newest known position (WGS 84)")
+    val LOCATION_TIME = MetricDef("device.location.time", "s", "When this position was measured, Unix seconds")
+    val LOCATION_ACCURACY = MetricDef("device.location.accuracy", "m", "The phone is within this distance of the position with a probability of 68 %")
+    val LOCATION_ALTITUDE = MetricDef("device.location.altitude", "m", "Altitude above the WGS 84 ellipsoid (not above sea level)")
+    val LOCATION_SPEED = MetricDef("device.location.speed", "m/s", "Speed at the time of the position")
+    val LOCATION_BEARING = MetricDef("device.location.bearing", "deg", "Direction of the movement, 0 to 360, 0 is north")
+
     // shell collectors (off by default)
     val APP_RUNNING = MetricDef("device.app.running", "1", "1 when the app (package) has a running process")
     val BOOT_REASON = MetricDef("device.boot.reason", "1", "Always 1; the attributes hold the boot and last shutdown reason")
@@ -99,6 +108,7 @@ object Metrics {
         APP_NETWORK_IO, APP_NETWORK_ENABLED,
         MEMORY_LIMIT, MEMORY_USAGE, MEMORY_LOW, FS_LIMIT, FS_USAGE,
         THERMAL_STATUS, THERMAL_HEADROOM,
+        LOCATION_LATITUDE, LOCATION_LONGITUDE, LOCATION_TIME, LOCATION_ACCURACY, LOCATION_ALTITUDE, LOCATION_SPEED, LOCATION_BEARING,
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE, APP_EXITS,
         APP_CPU_TIME, APP_MEMORY_USAGE, APP_BATTERY_USAGE,
         STORAGE_LIFE_USED, STORAGE_RESERVE, THERMAL_ZONE_TEMPERATURE, CHARGER_VOLTAGE, CHARGER_CURRENT,
