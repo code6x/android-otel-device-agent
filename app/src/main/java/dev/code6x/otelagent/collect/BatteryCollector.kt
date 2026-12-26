@@ -21,6 +21,8 @@ data class BatterySnapshot(
     val currentRaw: Long?,
     val chargeCounterMicroAh: Long?,
     val cycleCount: Int?,
+    /** computeChargeTimeRemaining(); -1 when Android has no value. */
+    val chargeTimeLeftMs: Long? = null,
 )
 
 /** What battery save mode looks at. [level] is in percent; null when it is not known (or there is no battery). */
@@ -99,6 +101,10 @@ class BatteryCollector(private val context: Context, private val currentUnit: ()
             s.currentRaw?.let { out += Reading(Metrics.BATTERY_CURRENT, it / if (unit == CurrentUnit.MILLI_A) 1_000.0 else 1_000_000.0) }
             s.chargeCounterMicroAh?.takeIf { it > 0 }?.let { out += Reading(Metrics.BATTERY_CHARGE_COUNTER, it / 1_000_000.0) }
             s.cycleCount?.takeIf { it >= 0 }?.let { out += Reading(Metrics.BATTERY_CYCLES, it.toDouble()) }
+            // 0 is left out too: from the phone's battery driver it can mean "not known".
+            s.chargeTimeLeftMs?.takeIf { it > 0 && status(s.status) == "charging" }?.let {
+                out += Reading(Metrics.BATTERY_TIME_LEFT, it / 1000.0, mapOf("hw.battery.state" to "charging"))
+            }
             out += states(Metrics.BATTERY_STATUS, "battery.status", STATUSES, setOf(status(s.status)))
             out += states(Metrics.BATTERY_PLUG, "battery.plug", PLUGS, plugs(s.plugged))
             out += states(Metrics.BATTERY_HEALTH, "battery.health", HEALTHS, setOf(health(s.health)))
@@ -152,6 +158,7 @@ class BatteryCollector(private val context: Context, private val currentUnit: ()
                 currentRaw = current,
                 chargeCounterMicroAh = counter,
                 cycleCount = cycles,
+                chargeTimeLeftMs = if (Build.VERSION.SDK_INT >= 28) bm?.computeChargeTimeRemaining() else null,
             )
         }
     }

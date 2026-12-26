@@ -10,14 +10,16 @@ import io.opentelemetry.exporter.internal.otlp.metrics.MetricsRequestMarshaler
 import io.opentelemetry.sdk.common.InstrumentationScopeInfo
 import io.opentelemetry.sdk.logs.data.Body
 import io.opentelemetry.sdk.logs.data.LogRecordData
+import io.opentelemetry.sdk.metrics.data.AggregationTemporality
 import io.opentelemetry.sdk.metrics.internal.data.ImmutableDoublePointData
 import io.opentelemetry.sdk.metrics.internal.data.ImmutableGaugeData
 import io.opentelemetry.sdk.metrics.internal.data.ImmutableMetricData
+import io.opentelemetry.sdk.metrics.internal.data.ImmutableSumData
 import io.opentelemetry.sdk.resources.Resource
 import java.io.ByteArrayOutputStream
 
 /**
- * Builds OTLP/HTTP protobuf request bodies. The readings are turned into gauge points by hand
+ * Builds OTLP/HTTP protobuf request bodies. The readings are turned into points by hand
  * (not through a MeterProvider), so each point carries the wall-clock time of its reading,
  * and a collector that is turned off sends nothing at once.
  */
@@ -27,8 +29,16 @@ class OtlpEncoder(val resource: Resource, version: String) {
     fun metrics(readings: List<Reading>, epochMs: Long): ByteArray {
         val nanos = epochMs * 1_000_000
         val data = readings.groupBy { it.def }.map { (def, rs) ->
-            val points = rs.map { ImmutableDoublePointData.create(nanos, nanos, attributes(it.attributes), it.value) }
-            ImmutableMetricData.createDoubleGauge(resource, scope, def.name, def.description, def.unit, ImmutableGaugeData.create(points))
+            val points = rs.map {
+                val start = it.startMs?.times(1_000_000) ?: nanos
+                ImmutableDoublePointData.create(start, nanos, attributes(it.attributes), it.value)
+            }
+            if (rs.first().startMs == null) {
+                ImmutableMetricData.createDoubleGauge(resource, scope, def.name, def.description, def.unit, ImmutableGaugeData.create(points))
+            } else {
+                val sum = ImmutableSumData.create(true, AggregationTemporality.CUMULATIVE, points)
+                ImmutableMetricData.createDoubleSum(resource, scope, def.name, def.description, def.unit, sum)
+            }
         }
         val out = ByteArrayOutputStream()
         MetricsRequestMarshaler.create(data).writeBinaryTo(out)

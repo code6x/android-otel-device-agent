@@ -191,21 +191,22 @@ is not tested.
 ## What it collects
 
 Each collector can be turned on or off, and has its own interval (usually 60 s).
-All metrics are **gauges**. Live readings use the wall-clock time of the
-reading. App network usage uses the start of each completed window.
+All metrics are **gauges**, but `system.network.io` is a counter since the boot.
+Live readings use the wall-clock time of the reading. App network usage uses the
+start of each completed window.
 
 Names follow the OpenTelemetry semantic conventions where they exist
-(`hw.battery.*`, `system.memory.*`, `system.filesystem.*`, `system.uptime`),
+(`hw.battery.*`, `system.memory.*`, `system.filesystem.*`, `system.network.io`, `system.uptime`),
 else `device.*`.
 
 The full list of every metric and log record (name, unit, attributes, the
 Android API it is read from, minimum Android version) is in the
 **[metrics reference](docs/metrics.md)**. The collectors:
 
-- `battery` (on): level, voltage, temperature, current, charge counter, cycle count, status, power source, health
+- `battery` (on): level, voltage, temperature, current, charge counter, cycle count, charge time left, status, power source, health
 - `power` (on): screen on, battery saver, idle (Doze) mode
 - `boot` (on): uptime, boot count, boot time; one log record per boot (needs `exporter.logs_endpoint`)
-- `network` (on): active network and its transports, Wi-Fi connected, signal strength, link speed
+- `network` (on): active network and its transports, Wi-Fi connected, signal strength, link speed, mobile signal strength, bytes by network interface
 - `app_network` (off): bytes per app on cellular and Wi-Fi, split by metered status.
   Needs [Usage access](docs/metrics.md#collector-app_network).
 - `device` (on): RAM and the space on `/data`
