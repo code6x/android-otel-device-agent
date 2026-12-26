@@ -107,16 +107,16 @@ data class AgentConfig(
     val wakePolicy: WakePolicy,
     val batterySave: BatterySaveConfig,
     val batteryCurrentUnit: CurrentUnit = CurrentUnit.AUTO,
-    /** `collectors > apps > packages`: the packages the apps collector looks for. */
-    val appPackages: List<String> = emptyList(),
-    /** `collectors > app_exits > packages`: the packages the app_exits collector looks for. */
-    val appExitPackages: List<String> = emptyList(),
+    /** `collectors > NAME > packages`, by collector name: the packages it looks for. */
+    val packages: Map<String, List<String>> = emptyMap(),
     val opamp: OpampConfig = OpampConfig(enabled = true, endpoint = ""),
     val appNetworkBackfillStart: LocalDate? = null,
     val shellAccess: ShellAccess = ShellAccess.SHIZUKU,
 ) {
     fun collector(name: String): CollectorConfig =
         collectors[name] ?: CollectorConfig(enabled = false, intervalSeconds = DEFAULT_INTERVAL)
+
+    fun packages(collector: String): List<String> = packages[collector].orEmpty()
 
     /** What is in effect while battery save mode is on. */
     fun inSaveMode(): AgentConfig = copy(
@@ -132,7 +132,9 @@ data class AgentConfig(
     companion object {
         const val DEFAULT_INTERVAL = 60
         /** Collectors that run shell commands, see [ShellAccess]. All are off by default. */
-        val SHELL_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits")
+        val SHELL_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage")
+        /** Those with a list of packages. */
+        val PACKAGE_COLLECTORS = listOf("apps", "app_exits", "app_usage")
         val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME) + SHELL_COLLECTORS
     }
 }

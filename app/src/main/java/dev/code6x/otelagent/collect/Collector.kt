@@ -26,11 +26,12 @@ object Collectors {
             NetworkCollector(c),
             DeviceCollector(c),
             ThermalCollector(c),
-            AppsCollector(shell) { config().appPackages },
+            AppsCollector(shell) { config().packages("apps") },
             BootReasonCollector(c, shell),
             BatteryStatsCollector(c, shell) { config().collector("batterystats").intervalSeconds },
             ThermalSensorsCollector(shell),
-            AppExitsCollector(c.getSharedPreferences(AppExitsCollector.NAME, Context.MODE_PRIVATE), shell) { config().appExitPackages },
+            AppExitsCollector(c.getSharedPreferences(AppExitsCollector.NAME, Context.MODE_PRIVATE), shell) { config().packages(AppExitsCollector.NAME) },
+            AppUsageCollector(shell) { config().packages(AppUsageCollector.NAME) },
         )
     }
 }

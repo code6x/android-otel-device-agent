@@ -66,6 +66,8 @@ object Metrics {
     val BOOT_REASON = MetricDef("device.boot.reason", "1", "Always 1; the attributes hold the boot and last shutdown reason")
     val THERMAL_TEMPERATURE = MetricDef("device.thermal.temperature", "Cel", "Temperature of each thermal sensor")
     val APP_EXITS = MetricDef("device.app.exits", "{exit}", "How often a process of the app (package) ended, by reason; a counter (Android 11+)")
+    val APP_CPU_TIME = MetricDef("device.app.cpu.time", "s", "CPU time of all processes of the app (package); a counter")
+    val APP_MEMORY_USAGE = MetricDef("device.app.memory.usage", "By", "RAM of all processes of the app (package), with the parts shared with other processes")
 
     // the agent itself (sent with every reading)
     val AGENT_START_TIME = MetricDef("device.agent.start_time", "s", "Start time of the app process, Unix seconds; a new value is a new process")
@@ -87,6 +89,7 @@ object Metrics {
         MEMORY_LIMIT, MEMORY_USAGE, MEMORY_LOW, FS_LIMIT, FS_USAGE,
         THERMAL_STATUS, THERMAL_HEADROOM,
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE, APP_EXITS,
+        APP_CPU_TIME, APP_MEMORY_USAGE,
         AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU, AGENT_SHELL,
     )
 }

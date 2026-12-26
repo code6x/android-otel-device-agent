@@ -1,5 +1,6 @@
 package dev.code6x.otelagent
 
+import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.BatterySaveConfig
 import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
@@ -39,7 +40,7 @@ class ConfigLoaderTest {
         assertEquals("http/protobuf", c.exporter.protocol)
         assertEquals(10, c.exporter.timeoutSeconds)
         assertEquals(
-            listOf("battery", "power", "boot", "network", "device", "thermal", "app_network", "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits"),
+            listOf("battery", "power", "boot", "network", "device", "thermal", "app_network", "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage"),
             c.collectors.keys.toList(),
         )
         c.collectors.forEach { (name, it) ->
@@ -47,8 +48,7 @@ class ConfigLoaderTest {
             assertEquals(if (name == "app_network") 3600 else 60, it.intervalSeconds)
         }
         assertNull(c.appNetworkBackfillStart)
-        assertTrue(c.appPackages.isEmpty())
-        assertTrue(c.appExitPackages.isEmpty())
+        AgentConfig.PACKAGE_COLLECTORS.forEach { assertTrue(it, c.packages(it).isEmpty()) }
         assertEquals(20L * 1024 * 1024, c.buffer.maxBytes)
         assertEquals(7L * 86400, c.buffer.maxAgeSeconds)
         assertTrue(c.attributes.isEmpty())
@@ -167,7 +167,7 @@ class ConfigLoaderTest {
 
     @Test fun appPackages() {
         val c = local("""{"collectors": {"apps": {"enabled": true, "packages": " com.example.a, org.example.b_2 ,"}}}""").config
-        assertEquals(listOf("com.example.a", "org.example.b_2"), c.appPackages)
+        assertEquals(listOf("com.example.a", "org.example.b_2"), c.packages("apps"))
         assertTrue(c.collector("apps").enabled)
         assertRejected("""{"collectors": {"apps": {"packages": "com.example.a; rm -rf /"}}}""", "not a package name")
         assertRejected("""{"collectors": {"apps": {"packages": "nodot"}}}""", "not a package name")
@@ -175,12 +175,15 @@ class ConfigLoaderTest {
         assertTrue(local("""{"collectors": {"apps": {"enabled": false}}}""").warnings.isEmpty())
     }
 
-    @Test fun appExitPackages() {
-        val c = local("""{"collectors": {"app_exits": {"enabled": true, "packages": "com.example.a, com.example.b"}}}""").config
-        assertEquals(listOf("com.example.a", "com.example.b"), c.appExitPackages)
-        assertTrue(c.appPackages.isEmpty())
-        assertRejected("""{"collectors": {"app_exits": {"packages": "nodot"}}}""", "app_exits > packages")
-        assertTrue(local("""{"collectors": {"app_exits": {"enabled": true}}}""").warnings.any { it.contains("app_exits > packages is empty") })
+    @Test fun eachPackageCollectorHasItsOwnList() {
+        for (name in AgentConfig.PACKAGE_COLLECTORS) {
+            val c = local("""{"collectors": {"$name": {"enabled": true, "packages": "com.example.a, com.example.b"}}}""").config
+            for (n in AgentConfig.PACKAGE_COLLECTORS) {
+                assertEquals(n, if (n == name) listOf("com.example.a", "com.example.b") else emptyList<String>(), c.packages(n))
+            }
+            assertRejected("""{"collectors": {"$name": {"packages": "nodot"}}}""", "$name > packages")
+            assertTrue(local("""{"collectors": {"$name": {"enabled": true}}}""").warnings.any { it.contains("$name > packages is empty") })
+        }
     }
 
     @Test fun shellAccessValues() {

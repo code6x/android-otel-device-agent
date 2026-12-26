@@ -8,8 +8,8 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 ## Basics
 
 - All metrics are **gauges** (OTLP type `gauge`, double values), but
-  `system.network.io` and `device.app.exits` are **counters**: running totals
-  (OTLP type `sum`, cumulative and monotonic). Live readings
+  `system.network.io`, `device.app.exits` and `device.app.cpu.time` are
+  **counters**: running totals (OTLP type `sum`, cumulative and monotonic). Live readings
   carry the wall-clock time of the reading. App network usage points carry
   the start time of their window.
 - Log records are OTLP log records with severity `INFO`. The record name is the
@@ -211,7 +211,7 @@ Default: on. Reads `PowerManager`.
 
 ## Shell collectors
 
-These five collectors run shell commands, through Shizuku or as root
+These six collectors run shell commands, through Shizuku or as root
 (`shell.access`). They are **off by default**. Setup: see
 [Shell collectors](../README.md#shell-collectors-optional).
 If Shizuku or root is not ready, the collector sends nothing.
@@ -264,6 +264,26 @@ crashes, hangs or is stopped by the phone.
   `package_updated` is an update.
 
 It also sends one log record for each end (see [Log records](#log-records)).
+
+### Collector `app_usage`
+
+Needs `collectors.app_usage.packages`. It tells which app uses the processor
+all the time, or needs more and more memory.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.app.cpu.time` | counter | `s` | `app.package`: the package name from the config | Shell command `ps -A -o PID,TIME+,RSS,NAME`, column `TIME+` | | CPU time of all processes of the app. Its rate is the number of CPU cores in use: 0.1 is 10 % of one core |
+| `device.app.memory.usage` | gauge | `By` | `app.package` | The same command, column `RSS` | | RAM of all processes of the app. Not sent when the app does not run |
+
+- A process counts for the package in its name (`package` or `package:name`), as
+  for `app_exits`.
+- The CPU counter starts at 0 with the first reading, and again when this app
+  starts again. The start time in the points says since when it counts.
+- The CPU time of a process between the last reading and its end is not counted.
+  So an app with many very short processes shows too little.
+- Memory: a part of the RAM is shared between apps, and it counts for each
+  process that uses it. So use this number to see if an app grows, not to add
+  apps together. Memory that Android moved out of the RAM (swap) is not in it.
 
 ### Collector `batterystats`
 

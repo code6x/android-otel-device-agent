@@ -216,6 +216,7 @@ Android API it is read from, minimum Android version) is in the
 - `batterystats` ¹ (off): no metric; one log record after a boot or a gap, with the battery history
 - `thermal_sensors` ¹ (off): temperature of each sensor
 - `app_exits` ¹ (off): how often and why each configured app ended (crash, not responding, low memory and more); one log record for each end
+- `app_usage` ¹ (off): CPU time and memory of each configured app
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
 dropped queue files, wake, battery save mode) with every reading. When a shell collector is on, it also
@@ -275,7 +276,8 @@ default. Example (all keys):
     "boot_reason":     { "enabled": false, "interval": 60 },
     "batterystats":    { "enabled": false, "interval": 60 },
     "thermal_sensors": { "enabled": false, "interval": 60 },
-    "app_exits": { "enabled": false, "interval": 60, "packages": "" }
+    "app_exits": { "enabled": false, "interval": 60, "packages": "" },
+    "app_usage": { "enabled": false, "interval": 60, "packages": "" }
   },
   "shell": { "access": "shizuku" },
   "buffer": {
@@ -304,9 +306,9 @@ default. Example (all keys):
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
-| `collectors.NAME.enabled` | `false` | The [shell collectors](#shell-collectors-optional): NAME is `apps`, `boot_reason`, `batterystats`, `thermal_sensors` or `app_exits` |
+| `collectors.NAME.enabled` | `false` | The [shell collectors](#shell-collectors-optional): NAME is `apps`, `boot_reason`, `batterystats`, `thermal_sensors`, `app_exits` or `app_usage` |
 | `collectors.apps.packages` | empty | Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
-| `collectors.app_exits.packages` | empty | The same for the `app_exits` collector: a list of its own |
+| `collectors.app_exits.packages`, `collectors.app_usage.packages` | empty | The same for the `app_exits` and `app_usage` collectors: each has a list of its own |
 | `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage defaults to `3600`. |
 | `collectors.app_network.enabled` | `false` | Collect per-app network usage after Usage access is granted |
 | `collectors.app_network.backfill_start` | empty | First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
@@ -503,7 +505,7 @@ docker run --rm -p 127.0.0.1:4320:4320 -p 127.0.0.1:4321:4321 opamp-example -no-
 
 ## Shell collectors (optional)
 
-Five collectors need more rights than an app has: those of the shell user (as
+Six collectors need more rights than an app has: those of the shell user (as
 `adb shell`), or root. They are **off by default**. The app runs their commands
 through [Shizuku](#shizuku) (default) or, on a rooted phone, [as root](#root).
 Without both, the other collectors work as before.
@@ -515,6 +517,7 @@ Without both, the other collectors work as before.
 | `batterystats` | after a boot, or a gap with no reading (more than 3 of the intervals in use, and at least 5 min): one log record (`device.battery.history`) with the battery level at the start and end, min and max, and each change of the power source in that time | `dumpsys -t 25 batterystats --history` |
 | `thermal_sensors` | temperature of each sensor | `dumpsys thermalservice` |
 | `app_exits` | for each package in `collectors.app_exits.packages`: a counter of its ends by reason, and one log record for each end (`device.app.exit`). Android 11+ | `dumpsys activity exit-info` |
+| `app_usage` | for each package in `collectors.app_usage.packages`: a counter of its CPU time, and its memory | `ps -A -o PID,TIME+,RSS,NAME` |
 
 Log records go to `exporter.logs_endpoint`; when it is empty, they are not sent.
 When the `batterystats` dump fails 3 times for one gap (time-out or error), that gap is dropped.
@@ -523,9 +526,9 @@ full charge. Then the record says there is no history for that time.
 
 These are all the commands. Their text is fixed in the app
 (`collect/Shell.kt`): nothing from a config gets into a command. Also the
-package names in `collectors.apps.packages` and `collectors.app_exits.packages`
-do not: the app looks for them in the output. Android prints the ends of all
-apps; the app sends only those of the packages in your list.
+package names in the `packages` lists do not: the app looks for them in the
+output. The commands print something about all apps; the app sends only what is
+about the packages in your lists.
 
 ### Shizuku
 
