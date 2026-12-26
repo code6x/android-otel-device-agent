@@ -30,7 +30,8 @@ class OtlpEncoder(val resource: Resource, version: String) {
         val nanos = epochMs * 1_000_000
         val data = readings.groupBy { it.def }.map { (def, rs) ->
             val points = rs.map {
-                val start = it.startMs?.times(1_000_000) ?: nanos
+                // A counter that starts with this reading: its command ran after the time of the reading.
+                val start = it.startMs?.times(1_000_000)?.coerceAtMost(nanos) ?: nanos
                 ImmutableDoublePointData.create(start, nanos, attributes(it.attributes), it.value)
             }
             if (rs.first().startMs == null) {

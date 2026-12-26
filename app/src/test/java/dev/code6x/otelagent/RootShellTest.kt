@@ -87,14 +87,14 @@ class RootShellTest {
     @Test fun commandsAreFixedText() {
         assertEquals(
             listOf(
-                "ps -A -o NAME", "getprop sys.boot.reason", "getprop sys.boot.reason.last",
+                "ps -A -o NAME", "ps -A -o PID,TIME+,RSS,NAME", "getprop sys.boot.reason", "getprop sys.boot.reason.last",
                 "dumpsys -t 25 batterystats --history", "dumpsys thermalservice",
                 "dumpsys activity exit-info",
             ),
             ShellCommand.entries.map { it.args.joinToString(" ") },
         )
         // Nothing that a shell reads in a special way.
-        for (arg in ShellCommand.entries.flatMap { it.args }) assertTrue(arg, Regex("[A-Za-z0-9.-]+").matches(arg))
+        for (arg in ShellCommand.entries.flatMap { it.args }) assertTrue(arg, Regex("[A-Za-z0-9.,+-]+").matches(arg))
     }
 
     @Test fun oneShellRunsAllCommands() {

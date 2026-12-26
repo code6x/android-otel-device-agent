@@ -59,7 +59,8 @@ object ConfigLoader {
             "boot_reason": {"enabled": false, "interval": 60},
             "batterystats": {"enabled": false, "interval": 60},
             "thermal_sensors": {"enabled": false, "interval": 60},
-            "app_exits": {"enabled": false, "interval": 60, "packages": ""}
+            "app_exits": {"enabled": false, "interval": 60, "packages": ""},
+            "app_usage": {"enabled": false, "interval": 60, "packages": ""}
           },
           "shell": {
             "access": "shizuku"
@@ -186,8 +187,8 @@ object ConfigLoader {
             servers(merged).let { if (it.isNotEmpty()) servers = it }
         }
         val config = build(merged.mapValues { it.value.value })
-        for ((name, packages) in listOf("apps" to config.appPackages, "app_exits" to config.appExitPackages)) {
-            if (config.collector(name).enabled && packages.isEmpty()) {
+        for (name in AgentConfig.PACKAGE_COLLECTORS) {
+            if (config.collector(name).enabled && config.packages(name).isEmpty()) {
                 warnings += "collectors > $name: on, but collectors > $name > packages is empty, so it sends nothing"
             }
         }
@@ -333,8 +334,7 @@ object ConfigLoader {
                 wakePolicy = wake("battery_save", "wake_policy"),
             ),
             batteryCurrentUnit = unit,
-            appPackages = packages("apps"),
-            appExitPackages = packages("app_exits"),
+            packages = AgentConfig.PACKAGE_COLLECTORS.associateWith { packages(it) },
             appNetworkBackfillStart = backfillStart,
             shellAccess = shellAccess,
             opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),

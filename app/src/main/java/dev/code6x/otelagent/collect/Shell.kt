@@ -9,6 +9,7 @@ import java.io.IOException
  */
 enum class ShellCommand(vararg args: String, val timeoutMs: Long = 10_000) {
     PROCESSES("ps", "-A", "-o", "NAME"),
+    PROCESS_USAGE("ps", "-A", "-o", "PID,TIME+,RSS,NAME"),
     BOOT_REASON("getprop", "sys.boot.reason"),
     SHUTDOWN_REASON("getprop", "sys.boot.reason.last"),
 
