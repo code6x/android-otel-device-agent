@@ -13,6 +13,7 @@ import java.net.NoRouteToHostException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 
 class AgentErrorsTest {
@@ -29,7 +30,7 @@ class AgentErrorsTest {
     @Test fun zeroBeforeTheFirstFailure() {
         assertEquals(
             listOf(collector("battery", 0.0)) + kinds.map { send("metrics", it, 0.0) },
-            errors.readings(listOf("battery"), listOf(Signal.METRICS)),
+            errors.readings(9_000, listOf("battery"), listOf(Signal.METRICS)),
         )
     }
 
@@ -45,8 +46,13 @@ class AgentErrorsTest {
                 kinds.map { send("metrics", it, if (it == "timeout") 3.0 else 0.0) } +
                 kinds.map { send("logs", it, if (it == "http_5xx") 1.0 else 0.0) } +
                 Reading(Metrics.AGENT_LAST_SEND, 1_700_000_000.0),
-            errors.readings(listOf("battery", "apps"), Signal.entries),
+            errors.readings(9_000, listOf("battery", "apps"), Signal.entries),
         )
+    }
+
+    @Test fun aClockThatIsSetBackMovesTheStartOnce() {
+        fun start(nowMs: Long) = errors.readings(nowMs, listOf("battery"), emptyList()).single().startMs
+        assertEquals(listOf(5_000L, 3_000L, 3_000L, 3_000L), listOf(9_000L, 3_000L, 4_000L, 9_000L).map(::start))
     }
 
     @Test fun kindsOfFailures() {
@@ -57,7 +63,11 @@ class AgentErrorsTest {
             SocketException("reset") to "no_connection",
             SocketTimeoutException() to "timeout",
             SSLHandshakeException("bad certificate") to "tls",
-            EOFException() to "other",
+            // The texts of Android's HTTP and TLS code.
+            SSLException("Read error: ssl=0x7: I/O error during system call, Connection reset by peer") to "no_connection",
+            SSLException("x") to "tls",
+            IOException("unexpected end of stream", EOFException()) to "no_connection",
+            EOFException() to "no_connection",
             IOException("x") to "other",
         )
         for ((e, key) in expected) assertEquals(e.toString(), key, SendFailure.of(e).key)

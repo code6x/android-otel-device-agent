@@ -1,6 +1,7 @@
 package dev.code6x.otelagent.export
 
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketException
@@ -33,10 +34,12 @@ enum class SendFailure(val key: String) {
     companion object {
         fun of(e: IOException): SendFailure = when (e) {
             is SocketTimeoutException -> TIMEOUT
-            is SSLException -> TLS
+            // Android 8 to 10 say it this way when the connection is lost.
+            is SSLException -> if ("I/O error during system call" in e.message.orEmpty()) NO_CONNECTION else TLS
             // Also "connection refused" and "no route" (SocketException).
             is UnknownHostException, is SocketException -> NO_CONNECTION
-            else -> OTHER
+            // The receiver closed the connection before its answer ("unexpected end of stream").
+            else -> if (e is EOFException || e.cause is EOFException) NO_CONNECTION else OTHER
         }
 
         /** [code]: an HTTP status that is not 2xx. */
@@ -64,6 +67,8 @@ class QueueSender(
     private val queue: FileQueue,
     private val poster: Poster = HttpPoster,
     private val onFailure: (SendFailure) -> Unit = {},
+    /** The receiver took a file. */
+    private val onSent: () -> Unit = {},
     /** The receiver answered, and a file left the queue: taken, or dropped as bad. */
     private val onFileDone: () -> Unit = {},
 ) {
@@ -95,8 +100,17 @@ class QueueSender(
         var error: String? = null
         for (f in queue.files()) {
             if (stopped) break
+            val body = try {
+                f.readBytes()
+            } catch (e: IOException) {
+                // A new reading removed it because the queue is full.
+                if (!f.exists()) continue
+                error = "${e.javaClass.simpleName}: ${e.message}"
+                onFailure(SendFailure.OTHER)
+                break
+            }
             val code = try {
-                poster.post(target, f.readBytes())
+                poster.post(target, body)
             } catch (e: IOException) {
                 error = "${e.javaClass.simpleName}: ${e.message}"
                 onFailure(SendFailure.of(e))
@@ -110,6 +124,7 @@ class QueueSender(
                 code in 200..299 -> {
                     queue.remove(f)
                     sent++
+                    onSent()
                     onFileDone()
                 }
                 // The receiver says the body itself is bad and will never take it: drop it, or

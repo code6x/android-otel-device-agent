@@ -6,10 +6,10 @@ import dev.code6x.otelagent.export.SendFailure
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The app's own failures since [startMs] (Unix ms), as counters. An attribute holds only a name
+ * The app's own failures since [startMs] (Unix ms), as counters. [readings] is for one thread. An attribute holds only a name
  * from a fixed list, never the text of an error: that can hold the URL or a header value.
  */
-class AgentErrors(private val startMs: Long) {
+class AgentErrors(private var startMs: Long) {
     enum class Signal(val key: String) { METRICS("metrics"), LOGS("logs") }
 
     private val collectors = ConcurrentHashMap<String, Long>()
@@ -27,7 +27,9 @@ class AgentErrors(private val startMs: Long) {
     }
 
     /** One point for each of [names] (the collectors that are on), and for each kind of failure of [signals]. */
-    fun readings(names: Collection<String>, signals: Collection<Signal>): List<Reading> {
+    fun readings(nowMs: Long, names: Collection<String>, signals: Collection<Signal>): List<Reading> {
+        // After the clock was set back: a start that is not after the readings, and stays the same.
+        startMs = minOf(startMs, nowMs)
         val out = names.mapTo(mutableListOf()) {
             Reading(Metrics.AGENT_COLLECTOR_FAILURES, (collectors[it] ?: 0L).toDouble(), mapOf("device.agent.collector" to it), startMs)
         }

@@ -163,7 +163,12 @@ class AgentService : Service() {
         metricQueue = FileQueue(File(queueRoot, "metrics"), 0, 0)
         logQueue = FileQueue(File(queueRoot, "logs"), 0, 0)
         appNetwork = AppNetworkCollector(this, metricQueue)
-        metricSender = QueueSender(metricQueue, onFailure = { AgentState.errors.sendFailed(Signal.METRICS, it) }, onFileDone = sends::fileDone)
+        metricSender = QueueSender(
+            metricQueue,
+            onFailure = { AgentState.errors.sendFailed(Signal.METRICS, it) },
+            onSent = { AgentState.errors.lastSendMs = System.currentTimeMillis() },
+            onFileDone = sends::fileDone,
+        )
         logSender = QueueSender(logQueue, onFailure = { AgentState.errors.sendFailed(Signal.LOGS, it) }, onFileDone = sends::fileDone)
         applyConfig(store.load())
 
@@ -413,6 +418,7 @@ class AgentService : Service() {
             readings += Reading(Metrics.AGENT_QUEUE_SIZE, metricQueue.sizeBytes().toDouble())
             readings += Reading(Metrics.AGENT_QUEUE_DROPPED, (metricQueue.dropped + logQueue.dropped).toDouble())
             readings += AgentState.errors.readings(
+                wall,
                 loaded.config.collectors.filterValues { it.enabled }.keys,
                 if (loaded.config.exporter.logsEndpoint.isEmpty()) listOf(Signal.METRICS) else Signal.entries,
             )
@@ -558,7 +564,6 @@ class AgentService : Service() {
         try {
             val exporter = loaded.config.exporter
             val r = metricSender.drain(target(exporter.endpoint, exporter))
-            if (r.sent > 0) AgentState.errors.lastSendMs = System.currentTimeMillis()
             if (!r.idle) {
                 AgentState.lastExportMs = System.currentTimeMillis()
                 AgentState.lastExportResult = r.text()

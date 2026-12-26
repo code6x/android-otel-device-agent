@@ -214,9 +214,11 @@ class QueueTest {
         }
         val codes = ArrayDeque(listOf(200, 400, 413, 503))
         val failures = mutableListOf<SendFailure>()
-        val sender = QueueSender(q, Poster { _, _ -> codes.removeFirstOrNull() ?: throw SocketTimeoutException() }, { failures += it })
-        // Two files are dropped, then the send stops at the 503.
+        var taken = 0
+        val sender = QueueSender(q, Poster { _, _ -> codes.removeFirstOrNull() ?: throw SocketTimeoutException() }, { failures += it }, { taken++ })
+        // One file is taken, two are dropped, then the send stops at the 503.
         sender.drain(target)
+        assertEquals(1, taken)
         assertEquals(listOf(SendFailure.HTTP_4XX, SendFailure.HTTP_4XX, SendFailure.HTTP_5XX), failures)
         sender.drain(target)
         assertEquals(SendFailure.TIMEOUT, failures.last())
@@ -227,5 +229,20 @@ class QueueTest {
         val broken = QueueSender(q, Poster { _, _ -> throw IllegalArgumentException("header") }, { failures += it })
         assertTrue(runCatching { broken.drain(target) }.isFailure)
         assertEquals(SendFailure.OTHER, failures.last())
+    }
+
+    @Test fun aFileThatTheFullQueueRemovedIsSkipped() {
+        val q = queue()
+        repeat(3) {
+            q.add(byteArrayOf(it.toByte()))
+            now += 1000
+        }
+        val posted = mutableListOf<Byte>()
+        val failures = mutableListOf<SendFailure>()
+        // While the first file is on its way, the second one goes.
+        val poster = Poster { _, body -> if (posted.isEmpty()) q.files()[1].delete(); posted += body[0]; 200 }
+        assertEquals(SendResult(2, 0, 0, null), QueueSender(q, poster, { failures += it }).drain(target))
+        assertEquals(listOf<Byte>(0, 2), posted)
+        assertEquals(emptyList<SendFailure>(), failures)
     }
 }
