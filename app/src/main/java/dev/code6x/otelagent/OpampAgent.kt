@@ -46,6 +46,9 @@ class OpampAgent(
     /** Hash (hex) of the last config offer we handled, so each offer is handled once. */
     @Volatile private var lastSeen = store.opampHash(endpoint)
 
+    /** What the screen shows about the last config, after "connected"; empty: no config of the server in use. */
+    @Volatile private var configText = ""
+
     private val effective = object : State.EffectiveConfig() {
         override fun get(): EffectiveConfig = EffectiveConfig.Builder()
             .config_map(AgentConfigMap.Builder().config_map(mapOf("" to AgentConfigFile.Builder()
@@ -54,6 +57,7 @@ class OpampAgent(
     }
 
     fun start() {
+        AgentState.opampStatus = "connecting"
         val delay = PeriodicDelay.ofFixedDuration(Duration.ofSeconds(30))
         // No redirects: the config is kept for this endpoint, so it must come from this server.
         val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
@@ -76,7 +80,6 @@ class OpampAgent(
         client = c
         // After a restart: report the config that is still in effect.
         val hash = reportSaved(c)
-        AgentState.opampStatus = "connecting"
         Log.i(TAG, "OpAMP client started, last config hash ${hash.ifEmpty { "none" }}")
     }
 
@@ -103,9 +106,9 @@ class OpampAgent(
      * hash any more, so the server offers it again.
      */
     fun configChanged() {
-        val hash = reportSaved(client ?: return)
-        if (AgentState.opampStatus.startsWith("connected")) {
-            AgentState.opampStatus = if (hash.isEmpty()) "connected" else "connected; config $hash applied"
+        synchronized(lock) {
+            reportSaved(client ?: return)
+            if (AgentState.opampStatus.startsWith("connected")) AgentState.opampStatus = "connected$configText"
         }
         effective.notifyUpdate()
     }
@@ -117,6 +120,7 @@ class OpampAgent(
     private fun reportSaved(client: OpampClient): String = synchronized(lock) {
         val hash = store.opampHash(endpoint)
         lastSeen = hash
+        configText = if (hash.isEmpty()) "" else "; config $hash applied"
         client.setRemoteConfigStatus(savedStatus(hash))
         hash
     }
@@ -143,7 +147,8 @@ class OpampAgent(
     private inner class Callbacks : OpampClient.Callbacks {
         override fun onConnect(client: OpampClient) {
             if (stopped) return
-            AgentState.opampStatus = "connected"
+            // Over HTTP this comes with every answer.
+            AgentState.opampStatus = "connected$configText"
             Log.i(TAG, "OpAMP connected")
         }
 
@@ -186,13 +191,15 @@ class OpampAgent(
                         return
                     }
                     client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_APPLIED, ""))
-                    AgentState.opampStatus = "connected; config $hash applied"
+                    configText = "; config $hash applied"
+                    AgentState.opampStatus = "connected$configText"
                     Log.i(TAG, "OpAMP config applied, hash $hash")
                     onApplied()
                 }
                 is RemoteResult.Refused -> {
                     client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, result.reason))
-                    AgentState.opampStatus = "connected; config $hash refused: ${result.reason}"
+                    configText = "; config $hash refused: ${result.reason}"
+                    AgentState.opampStatus = "connected$configText"
                     Log.w(TAG, "OpAMP config refused, hash $hash: ${result.reason}; the last good config stays")
                 }
                 RemoteResult.Kept -> Log.i(TAG, "OpAMP empty config, hash $hash: the last good config stays")
