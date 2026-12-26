@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/code6x/android-otel-device-agent/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Fixed
+
+* a phone without a SIM sends no mobile signal strength ([#68](https://github.com/code6x/android-otel-device-agent/issues/68)) ([2d55dd9](https://github.com/code6x/android-otel-device-agent/commit/2d55dd93557563cabed372c60cd69884aa44a33f))
+
 ## [0.4.0](https://github.com/code6x/android-otel-device-agent/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
