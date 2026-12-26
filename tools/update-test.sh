@@ -61,7 +61,7 @@ check "the config file is the same" [ -n "$before" -a "$before" = "$(config)" ]
 
 network enable
 until_true 60 drained; check "the queue is empty after the network is back" drained
-sleep 12; curl -s "$VM/internal/force_flush"
+sleep 25; curl -s "$VM/internal/force_flush"
 curl -s "$VM/api/v1/export" --data-urlencode "match[]={__name__=\"system.uptime\",device.id=\"$ID\"}" \
   -d "start=$start" -d "end=$(($(date +%s) + 1))" > "$T/points"
 python3 -I - "$T/points" "$updated" << 'Y' || failed=1
