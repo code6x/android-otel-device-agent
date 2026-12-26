@@ -109,6 +109,8 @@ data class AgentConfig(
     val batteryCurrentUnit: CurrentUnit = CurrentUnit.AUTO,
     /** `collectors > apps > packages`: the packages the apps collector looks for. */
     val appPackages: List<String> = emptyList(),
+    /** `collectors > app_exits > packages`: the packages the app_exits collector looks for. */
+    val appExitPackages: List<String> = emptyList(),
     val opamp: OpampConfig = OpampConfig(enabled = true, endpoint = ""),
     val appNetworkBackfillStart: LocalDate? = null,
     val shellAccess: ShellAccess = ShellAccess.SHIZUKU,
@@ -130,7 +132,7 @@ data class AgentConfig(
     companion object {
         const val DEFAULT_INTERVAL = 60
         /** Collectors that run shell commands, see [ShellAccess]. All are off by default. */
-        val SHELL_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors")
+        val SHELL_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits")
         val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME) + SHELL_COLLECTORS
     }
 }

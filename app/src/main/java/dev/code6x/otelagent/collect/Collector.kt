@@ -30,6 +30,7 @@ object Collectors {
             BootReasonCollector(c, shell),
             BatteryStatsCollector(c, shell) { config().collector("batterystats").intervalSeconds },
             ThermalSensorsCollector(shell),
+            AppExitsCollector(c, shell) { config().appExitPackages },
         )
     }
 }

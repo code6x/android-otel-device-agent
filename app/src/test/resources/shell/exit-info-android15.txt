@@ -1,0 +1,22 @@
+ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+Last Timestamp of Persistence Into Persistent Storage: 1970-01-01 02:00:00.000
+  package: com.android.systemui
+    Historical Process Exit for uid=10120
+        ApplicationExitInfo #0:
+          timestamp=2026-12-26 16:40:05.844 pid=833 realUid=10120 packageUid=10120 definingUid=10120 user=0
+          process=com.android.systemui reason=6 (ANR) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=0.00 rss=0.00 description=user request after error: Process ProcessRecord{c9d5f39 833:com.android.systemui/u0a120} failed to complete startup state=empty trace=/data/system/procexitstore/anr_2026-12-26-16-39-31-907.gz
+  package: com.android.deskclock
+    Historical Process Exit for uid=10111
+        ApplicationExitInfo #0:
+          timestamp=2026-12-26 16:40:07.801 pid=2081 realUid=10111 packageUid=10111 definingUid=10111 user=0
+          process=com.android.deskclock reason=10 (USER REQUESTED) subreason=24 (KILL BACKGROUND) status=0
+          importance=400 pss=0.00 rss=0.00 description=kill background state=empty trace=null
+        ApplicationExitInfo #1:
+          timestamp=2026-12-26 16:39:58.157 pid=1924 realUid=10111 packageUid=10111 definingUid=10111 user=0
+          process=com.android.deskclock reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop com.android.deskclock due to from pid 2070 state=empty trace=null
+        ApplicationExitInfo #2:
+          timestamp=2026-12-26 16:39:49.437 pid=1618 realUid=10111 packageUid=10111 definingUid=10111 user=0
+          process=com.android.deskclock reason=4 (APP CRASH(EXCEPTION)) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=0.00 rss=0.00 description=crash state=empty trace=null

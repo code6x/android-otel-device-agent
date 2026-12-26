@@ -8,8 +8,8 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 ## Basics
 
 - All metrics are **gauges** (OTLP type `gauge`, double values), but
-  `system.network.io` is a **counter**: a running total (OTLP type `sum`,
-  cumulative and monotonic). Live readings
+  `system.network.io` and `device.app.exits` are **counters**: running totals
+  (OTLP type `sum`, cumulative and monotonic). Live readings
   carry the wall-clock time of the reading. App network usage points carry
   the start time of their window.
 - Log records are OTLP log records with severity `INFO`. The record name is the
@@ -211,7 +211,7 @@ Default: on. Reads `PowerManager`.
 
 ## Shell collectors
 
-These four collectors run shell commands, through Shizuku or as root
+These five collectors run shell commands, through Shizuku or as root
 (`shell.access`). They are **off by default**. Setup: see
 [Shell collectors](../README.md#shell-collectors-optional).
 If Shizuku or root is not ready, the collector sends nothing.
@@ -239,6 +239,26 @@ One point for each sensor.
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
 | `device.thermal.temperature` | gauge | `Cel` | `device.thermal.sensor`: sensor name (`mName`); `device.thermal.type`: `cpu`, `gpu`, `battery`, `skin`, `usb_port`, `power_amplifier`, `npu`, `tpu`, `display`, `modem`, `soc`, `wifi`, `camera`, `flashlight`, `speaker`, `ambient`, `pogo`, or the type number if it is not known | Shell command `dumpsys thermalservice`, block "Current temperatures from HAL" (`mValue`, `mType`, `mName`) | | Temperature of each sensor. The types 6, 7 and 8 in that block are left out: they are battery voltage, current and level, not a temperature |
+
+### Collector `app_exits`
+
+Needs `collectors.app_exits.packages` and Android 11+. It tells which app
+crashes, hangs or is stopped by the phone.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.app.exits` | counter | `{exit}` | `app.package`: the package name from the config; `device.app.exit.reason`: the same names as `device.agent.exit.reason` in [Log records](#log-records) | Shell command `dumpsys activity exit-info` | 11 (API 30) | How often a process of the app ended, by reason, since the first reading with this package. The reasons `crash`, `crash_native`, `anr` (not responding) and `low_memory` are always sent, also as 0; the others from their first end on |
+
+- A process counts for the package in its name (`package` or `package:name`).
+  Android runs a part of a web view in a process of the web view's own package.
+- Android keeps the last 16 ends of an app. When more happen between two
+  readings, the older ones are not counted.
+- An end while Shizuku or root is not ready, or while this app does not run, is
+  counted at the next reading.
+- Not each end is a problem: Android stops apps that nobody uses, and
+  `package_updated` is an update.
+
+It also sends one log record for each end (see [Log records](#log-records)).
 
 ### Collector `batterystats`
 
@@ -301,6 +321,7 @@ severity `INFO`.
 | `device.agent.exit` | none (always on) | `device.agent.exit.reason`: `exit_self`, `signaled`, `low_memory`, `crash`, `crash_native`, `anr`, `initialization_failure`, `permission_change`, `excessive_resource_usage`, `user_requested`, `user_stopped`, `dependency_died`, `freezer`, `package_state_change`, `package_updated`, `other`, `unknown` (also a reason this version does not know); `device.agent.exit.importance` (of the process when it ended): `foreground`, `foreground_service`, `visible`, `perceptible`, `service`, `top_sleeping`, `cant_save_state`, `cached`, `empty`, `gone`, `unknown`; `device.agent.exit.status`: exit code or signal number (as text) | `app stopped: <reason>` | `ActivityManager.getHistoricalProcessExitReasons()`, Android 11+ (API 30). Its free-text description and traces are not read | At the service start, one for each end of an app process since the last one sent; the first time, all that Android still has (it keeps the last 16 or so). Without `exporter.logs_endpoint` they are skipped, not kept for later. Time of the record: the time of the exit. The resource attributes are those of the app that sends it, not of the one that stopped |
 | `device.agent.battery_save` | none (always on) | `device.agent.battery_save.state`: `on`, `off`; `device.agent.battery_save.reason`: `battery_saver`, `level`, `charger`, `config`; `device.battery.level`: percent (as text; left out when not known) | `battery save mode <on or off>: <reason> (battery <level>%)`, or `(battery level not known)` | Same as the metric `device.agent.battery_save` | At each start and end of battery save mode. At a start the reason says why it is on: `battery_saver`, `level`, or `config` (`battery_save.policy` is `always`). At an end it says what ended it: `charger`, `config` (a change of the config), `battery_saver` (Battery Saver went off) or `level` (the battery is 5 points above the level). When it started or ended while the app did not run, the record comes at the next start of the service. Time of the record: when the app saw the change, the time of the reading that comes with it |
 | `device.battery.history` | `batterystats` | `device.agent.gap.start`, `device.agent.gap.end`: UTC time as `yyyy-MM-ddTHH:mm:ssZ`. When there is a history, also: `device.battery.level.start`, `device.battery.level.end`, `device.battery.level.min`, `device.battery.level.max` (percent, as text); `device.battery.plug.changes`: each power source change with its time (empty when none) | With history: `battery from <start> to <end>: level <a>% to <b>% (min <c>%, max <d>%); power source changes: <list or none>`. Without: `no battery history for <start> to <end> (the history was reset or is empty)` | Shell command `dumpsys -t 25 batterystats --history` | After a boot, or after a gap with no reading (more than 3 of the intervals in use, also those of battery save mode, and at least 5 min). A gap seen while Shizuku or root is not ready is kept and sent later. If the dump fails 3 times, the gap is dropped. Time of the record: the time of the reading |
+| `device.app.exit` | `app_exits` | `app.package`; `device.app.exit.process`: name of the process; `device.app.exit.reason`, `device.app.exit.importance`, `device.app.exit.status`: as for `device.agent.exit`; `device.app.exit.subreason`: Android's own name for more detail, for example `force_stop`, or `unknown` (always on Android 11) | `app <package> ended: <reason>` | Shell command `dumpsys activity exit-info`. Its free-text description and traces are not sent: they can name other apps | One for each end of a process of a listed package. The first reading with a package also sends the ends that Android still has (up to 16). Time of the record: the time of the end |
 
 ## Resource attributes
 

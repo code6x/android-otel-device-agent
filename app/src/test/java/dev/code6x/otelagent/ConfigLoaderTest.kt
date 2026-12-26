@@ -39,7 +39,7 @@ class ConfigLoaderTest {
         assertEquals("http/protobuf", c.exporter.protocol)
         assertEquals(10, c.exporter.timeoutSeconds)
         assertEquals(
-            listOf("battery", "power", "boot", "network", "device", "thermal", "app_network", "apps", "boot_reason", "batterystats", "thermal_sensors"),
+            listOf("battery", "power", "boot", "network", "device", "thermal", "app_network", "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits"),
             c.collectors.keys.toList(),
         )
         c.collectors.forEach { (name, it) ->
@@ -48,6 +48,7 @@ class ConfigLoaderTest {
         }
         assertNull(c.appNetworkBackfillStart)
         assertTrue(c.appPackages.isEmpty())
+        assertTrue(c.appExitPackages.isEmpty())
         assertEquals(20L * 1024 * 1024, c.buffer.maxBytes)
         assertEquals(7L * 86400, c.buffer.maxAgeSeconds)
         assertTrue(c.attributes.isEmpty())
@@ -172,6 +173,14 @@ class ConfigLoaderTest {
         assertRejected("""{"collectors": {"apps": {"packages": "nodot"}}}""", "not a package name")
         assertTrue(local("""{"collectors": {"apps": {"enabled": true}}}""").warnings.any { it.contains("packages is empty") })
         assertTrue(local("""{"collectors": {"apps": {"enabled": false}}}""").warnings.isEmpty())
+    }
+
+    @Test fun appExitPackages() {
+        val c = local("""{"collectors": {"app_exits": {"enabled": true, "packages": "com.example.a, com.example.b"}}}""").config
+        assertEquals(listOf("com.example.a", "com.example.b"), c.appExitPackages)
+        assertTrue(c.appPackages.isEmpty())
+        assertRejected("""{"collectors": {"app_exits": {"packages": "nodot"}}}""", "app_exits > packages")
+        assertTrue(local("""{"collectors": {"app_exits": {"enabled": true}}}""").warnings.any { it.contains("app_exits > packages is empty") })
     }
 
     @Test fun shellAccessValues() {
