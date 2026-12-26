@@ -7,6 +7,7 @@ import dev.code6x.otelagent.config.Layers
 import dev.code6x.otelagent.config.RemoteResult
 import io.opentelemetry.opamp.client.OpampClient
 import io.opentelemetry.opamp.client.OpampClientBuilder
+import io.opentelemetry.opamp.client.internal.connectivity.http.HttpSender
 import io.opentelemetry.opamp.client.internal.connectivity.http.OkHttpSender
 import io.opentelemetry.opamp.client.internal.connectivity.websocket.OkHttpWebSocket
 import io.opentelemetry.opamp.client.internal.request.delay.PeriodicDelay
@@ -26,6 +27,8 @@ import opamp.proto.EffectiveConfig
 import opamp.proto.RemoteConfigStatus
 import opamp.proto.RemoteConfigStatuses
 import opamp.proto.ServerErrorResponse
+import java.io.IOException
+import java.io.UncheckedIOException
 import java.time.Duration
 
 /**
@@ -64,7 +67,7 @@ class OpampAgent(
         val service: RequestService = if (endpoint.startsWith("ws")) {
             WebSocketRequestService.create(OkHttpWebSocket.create(endpoint, http), delay)
         } else {
-            HttpRequestService.create(OkHttpSender.create(endpoint, http), delay, delay)
+            HttpRequestService.create(KeepingHttpSender(OkHttpSender.create(endpoint, http), ::connectFailed), delay, delay)
         }
         val c = OpampClient.builder()
             .setRequestService(service)
@@ -143,6 +146,27 @@ class OpampAgent(
             .build()
     }
 
+    private fun connectFailed(throwable: Throwable?) {
+        if (stopped) return
+        AgentState.opampStatus = "connect failed: ${throwable?.javaClass?.simpleName}: ${Endpoints.safeText("${throwable?.message}")}"
+        Log.w(TAG, "OpAMP ${AgentState.opampStatus}")
+    }
+
+    /**
+     * Without a connection the library (1.63.0) forgets what the message held, for example a config
+     * status. It keeps that for the next message when the sender fails in any other way, so here a
+     * network error is such a failure. The library then does not call onConnectFailed: [onFailed] does.
+     * Still forgotten: what was sent when the answer is OK but cannot be read, as from a login page.
+     */
+    private class KeepingHttpSender(private val sender: HttpSender, private val onFailed: (IOException) -> Unit) : HttpSender {
+        override fun send(writer: HttpSender.BodyWriter, contentLength: Int): HttpSender.Response = try {
+            sender.send(writer, contentLength)
+        } catch (e: IOException) {
+            onFailed(e)
+            throw UncheckedIOException(e)
+        }
+    }
+
     private inner class Callbacks : OpampClient.Callbacks {
         override fun onConnect(client: OpampClient) {
             // Over HTTP this comes with every answer.
@@ -150,11 +174,7 @@ class OpampAgent(
             Log.i(TAG, "OpAMP connected")
         }
 
-        override fun onConnectFailed(client: OpampClient, throwable: Throwable?) {
-            if (stopped) return
-            AgentState.opampStatus = "connect failed: ${throwable?.javaClass?.simpleName}: ${Endpoints.safeText("${throwable?.message}")}"
-            Log.w(TAG, "OpAMP ${AgentState.opampStatus}")
-        }
+        override fun onConnectFailed(client: OpampClient, throwable: Throwable?) = connectFailed(throwable)
 
         override fun onErrorResponse(client: OpampClient, error: ServerErrorResponse) {
             // Not its text: the server may repeat our URL or a header in it.

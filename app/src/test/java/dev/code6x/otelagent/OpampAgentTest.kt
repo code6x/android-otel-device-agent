@@ -13,6 +13,7 @@ import opamp.proto.RemoteConfigStatus
 import opamp.proto.RemoteConfigStatuses
 import opamp.proto.ServerToAgent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +37,8 @@ class OpampAgentTest {
      */
     private inner class Setup(private val always: Boolean) : AutoCloseable {
         @Volatile var offer = "0a" to """{"wake_policy": "never"}"""
+        @Volatile private var offline = false
+        @Volatile private var lost = 0
         private var messages = 0
         private var last = RemoteConfigStatus.Builder().build()
         private val statuses = mutableListOf<String>()
@@ -86,7 +89,7 @@ class OpampAgentTest {
             thread(isDaemon = true) {
                 while (!socket.isClosed) {
                     try {
-                        socket.accept().use { answer(it) }
+                        socket.accept().use { if (offline) lost++ else answer(it) }
                     } catch (_: IOException) {
                     }
                 }
@@ -103,6 +106,22 @@ class OpampAgentTest {
         fun changeLocalFile(exporter: Boolean) {
             localFile(exporter)
             reload()
+        }
+
+        /** Runs [change] while each message to the server is lost, and waits until the app sends no more. */
+        fun withoutNetwork(change: () -> Unit) {
+            offline = true
+            change()
+            var before = 0
+            repeat(100) {
+                Thread.sleep(200)
+                if (lost > 0 && lost == before && AgentState.opampStatus.startsWith("connect failed: ")) {
+                    offline = false
+                    return
+                }
+                before = lost
+            }
+            fail("always=$always: $lost messages, ${AgentState.opampStatus}")
         }
 
         /** A message to the server, with no change of the config. */
@@ -155,6 +174,16 @@ class OpampAgentTest {
         start()
         expect("UNSET", noExporter)
         changeLocalFile(exporter = true)
+        expect("UNSET", "APPLIED 0a")
+    }
+
+    /** The server does not ask for the lost status, as some real ones do not. */
+    @Test fun aStatusIsNotLostWithoutNetwork() = withBothServers {
+        localFile(exporter = false)
+        start()
+        expect("UNSET", noExporter)
+        withoutNetwork { changeLocalFile(exporter = true) }
+        nextMessage()
         expect("UNSET", "APPLIED 0a")
     }
 
