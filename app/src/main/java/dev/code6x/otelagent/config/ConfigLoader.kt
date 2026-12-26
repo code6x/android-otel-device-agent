@@ -58,7 +58,8 @@ object ConfigLoader {
             "apps": {"enabled": false, "interval": 60, "packages": ""},
             "boot_reason": {"enabled": false, "interval": 60},
             "batterystats": {"enabled": false, "interval": 60},
-            "thermal_sensors": {"enabled": false, "interval": 60}
+            "thermal_sensors": {"enabled": false, "interval": 60},
+            "app_exits": {"enabled": false, "interval": 60, "packages": ""}
           },
           "shell": {
             "access": "shizuku"
@@ -185,8 +186,10 @@ object ConfigLoader {
             servers(merged).let { if (it.isNotEmpty()) servers = it }
         }
         val config = build(merged.mapValues { it.value.value })
-        if (config.collector("apps").enabled && config.appPackages.isEmpty()) {
-            warnings += "collectors > apps: on, but collectors > apps > packages is empty, so it sends nothing"
+        for ((name, packages) in listOf("apps" to config.appPackages, "app_exits" to config.appExitPackages)) {
+            if (config.collector(name).enabled && packages.isEmpty()) {
+                warnings += "collectors > $name: on, but collectors > $name > packages is empty, so it sends nothing"
+            }
         }
         return LoadedConfig(config, merged.values.toList(), warnings)
     }
@@ -276,9 +279,12 @@ object ConfigLoader {
             ?: throw ConfigException("shell > access: must be one of ${ShellAccess.entries.joinToString { it.key }}")
         val unit = CurrentUnit.parse(str("collectors", "battery", "current_unit"))
             ?: throw ConfigException("collectors > battery > current_unit: must be one of ${CurrentUnit.entries.joinToString { it.key }}")
-        val appPackages = str("collectors", "apps", "packages").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        appPackages.firstOrNull { !PACKAGE_NAME.matches(it) }?.let {
-            throw ConfigException("collectors > apps > packages: \"$it\" is not a package name")
+        fun packages(collector: String): List<String> {
+            val all = str("collectors", collector, "packages").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            all.firstOrNull { !PACKAGE_NAME.matches(it) }?.let {
+                throw ConfigException("collectors > $collector > packages: \"$it\" is not a package name")
+            }
+            return all
         }
         val opampEndpoint = str("opamp", "endpoint")
         if (opampEndpoint.isNotEmpty() && listOf("ws://", "wss://", "http://", "https://").none { opampEndpoint.startsWith(it) }) {
@@ -327,7 +333,8 @@ object ConfigLoader {
                 wakePolicy = wake("battery_save", "wake_policy"),
             ),
             batteryCurrentUnit = unit,
-            appPackages = appPackages,
+            appPackages = packages("apps"),
+            appExitPackages = packages("app_exits"),
             appNetworkBackfillStart = backfillStart,
             shellAccess = shellAccess,
             opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),

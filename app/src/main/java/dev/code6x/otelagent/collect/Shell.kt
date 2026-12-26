@@ -15,6 +15,7 @@ enum class ShellCommand(vararg args: String, val timeoutMs: Long = 10_000) {
     /** dumpsys stops a service after 10 s by default and cuts its output; the history can be long. */
     BATTERY_HISTORY("dumpsys", "-t", "25", "batterystats", "--history", timeoutMs = 30_000),
     THERMAL("dumpsys", "thermalservice"),
+    EXIT_INFO("dumpsys", "activity", "exit-info"),
     ;
 
     /** The first item is the program. */
