@@ -96,5 +96,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in unit tests; use the real one there.
     testImplementation("org.json:json:20240303")
-    testImplementation("io.opentelemetry.proto:opentelemetry-proto:1.8.0-alpha")
+    testImplementation("io.opentelemetry.proto:opentelemetry-proto:1.12.0-alpha")
 }
