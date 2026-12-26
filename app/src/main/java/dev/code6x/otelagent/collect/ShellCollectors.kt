@@ -6,19 +6,19 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-// The collectors that run shell commands through Shizuku (#4). Each throws
-// ShizukuShell.NotAvailable when Shizuku is not ready; the service shows that as the state.
+// The collectors that run shell commands, through Shizuku (#4) or as root (#37). Each throws
+// ShellNotAvailable when the shell is not ready; the service shows that as the state.
 
 private fun prefs(context: Context) = context.getSharedPreferences("shizuku_collectors", Context.MODE_PRIVATE)
 
 /** Is each configured package running: `ps -A -o NAME`. */
-class AppsCollector(private val packages: () -> List<String>) : Collector {
+class AppsCollector(private val shell: Shell, private val packages: () -> List<String>) : Collector {
     override val name = "apps"
 
     override fun collect(): List<Reading> {
         val pkgs = packages()
         if (pkgs.isEmpty()) return emptyList()
-        return map(pkgs, ShellParsers.processNames(ShizukuShell.run("ps", "-A", "-o", "NAME")))
+        return map(pkgs, ShellParsers.processNames(shell.run(ShellCommand.PROCESSES)))
     }
 
     companion object {
@@ -29,13 +29,13 @@ class AppsCollector(private val packages: () -> List<String>) : Collector {
 }
 
 /** Boot and last shutdown reason (`getprop`), as a metric and one log record per boot. */
-class BootReasonCollector(private val context: Context) : Collector {
+class BootReasonCollector(private val context: Context, private val shell: Shell) : Collector {
     override val name = "boot_reason"
     private var logs = emptyList<LogEntry>()
 
     override fun collect(): List<Reading> {
-        val boot = ShizukuShell.run("getprop", "sys.boot.reason").trim()
-        val shutdown = ShizukuShell.run("getprop", "sys.boot.reason.last").trim()
+        val boot = shell.run(ShellCommand.BOOT_REASON).trim()
+        val shutdown = shell.run(ShellCommand.SHUTDOWN_REASON).trim()
         val attrs = mapOf("device.boot.reason" to boot, "device.shutdown.reason" to shutdown)
         val p = prefs(context)
         val now = BootCollector.read(context)
@@ -59,9 +59,13 @@ class BootReasonCollector(private val context: Context) : Collector {
 /**
  * After a boot, or a gap with no reading ([isGap]), sends one log record: what
  * `dumpsys batterystats --history` says about the battery in that time.
- * A gap seen while Shizuku is not ready is kept and sent when Shizuku is ready.
+ * A gap seen while the shell is not ready is kept and sent when it is ready.
  */
-class BatteryStatsCollector(private val context: Context, private val intervalSeconds: () -> Int) : Collector {
+class BatteryStatsCollector(
+    private val context: Context,
+    private val shell: Shell,
+    private val intervalSeconds: () -> Int,
+) : Collector {
     override val name = "batterystats"
     private var logs = emptyList<LogEntry>()
 
@@ -88,16 +92,15 @@ class BatteryStatsCollector(private val context: Context, private val intervalSe
         }.apply()
         val from = p.getLong("bs_gap_from", 0)
         if (from == 0L) {
-            // Nothing to send; still show when Shizuku is not ready.
-            ShizukuShell.state().let { if (it != ShizukuShell.State.READY) throw ShizukuShell.NotAvailable(it) }
+            // Nothing to send; still show when the shell is not ready.
+            shell.check()
             return emptyList()
         }
-        // dumpsys stops a service after 10 s by default and cuts its output; the history can be long.
         val summary = try {
-            ShizukuShell.read("dumpsys", "-t", "25", "batterystats", "--history", timeoutMs = 30_000) {
+            shell.read(ShellCommand.BATTERY_HISTORY) {
                 ShellParsers.summarize(ShellParsers.batteryHistory(it, TimeZone.getDefault()), from, nowMs)
             }
-        } catch (e: ShizukuShell.NotAvailable) {
+        } catch (e: ShellNotAvailable) {
             throw e
         } catch (e: java.io.IOException) {
             // Do not run a slow, failing dump on every tick: give up on this gap after 3 tries.
@@ -142,11 +145,11 @@ class BatteryStatsCollector(private val context: Context, private val intervalSe
 }
 
 /** Temperature of each sensor, from `dumpsys thermalservice`. */
-class ThermalSensorsCollector : Collector {
+class ThermalSensorsCollector(private val shell: Shell) : Collector {
     override val name = "thermal_sensors"
 
     override fun collect(): List<Reading> =
-        ShellParsers.temperatures(ShizukuShell.run("dumpsys", "thermalservice")).map {
+        ShellParsers.temperatures(shell.run(ShellCommand.THERMAL)).map {
             Reading(Metrics.THERMAL_TEMPERATURE, it.celsius, mapOf("device.thermal.sensor" to it.sensor, "device.thermal.type" to it.type))
         }
 }

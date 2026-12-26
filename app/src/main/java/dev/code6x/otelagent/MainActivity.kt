@@ -17,12 +17,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import dev.code6x.otelagent.collect.RootShell
 import dev.code6x.otelagent.collect.ShizukuShell
 import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.ConfigStore
 import dev.code6x.otelagent.config.Endpoints
+import dev.code6x.otelagent.config.LoadedConfig
+import dev.code6x.otelagent.config.ShellAccess
 import rikka.shizuku.Shizuku
 import java.util.Date
 
@@ -120,6 +123,7 @@ class MainActivity : Activity() {
         sb.append("Endpoint: ").append(if (loaded.config.exporter.endpoint.isEmpty()) "not set (data stays in the queue)" else Endpoints.safe(loaded.config.exporter.endpoint)).append('\n')
         sb.append("OpAMP: ").append(if (!loaded.config.opamp.on) "off" else if (running) AgentState.opampStatus else "on, not running").append('\n')
         sb.append("Shizuku: ").append(if (running) AgentState.shizuku else "-").append('\n')
+        if (loaded.config.shellAccess != ShellAccess.SHIZUKU) sb.append("Root: ").append(AgentService.rootState()?.text ?: "-").append('\n')
         sb.append("Last export: ").append(time(AgentState.lastExportMs))
         if (AgentState.lastExportResult.isNotEmpty()) sb.append(" (").append(AgentState.lastExportResult).append(')')
         sb.append('\n')
@@ -174,12 +178,34 @@ class MainActivity : Activity() {
                 })
             }
         }
-        if (AgentConfig.SHIZUKU_COLLECTORS.any { loaded.config.collector(it).enabled }) {
+        val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
+        val access = loaded.config.shellAccess
+        val rootState = AgentService.rootState()
+        if (shellOn) {
+            setupBox.addView(Button(this).apply {
+                text = "Shell access: ${access.key} (change)"
+                setOnClickListener { chooseShellAccess() }
+            })
+        }
+        if (shellOn && access != ShellAccess.SHIZUKU) {
+            val ok = rootState == RootShell.State.READY
+            setupBox.addView(TextView(this).apply {
+                text = (if (ok) "[ok] " else "[ ! ] ") + "Root: " + (rootState?.text ?: "the service is stopped") +
+                    "\nUsed by the shell collectors. If no question comes, allow this app in your root manager (Magisk, KernelSU, APatch)."
+            })
+            if (rootState != null && !ok && rootState != RootShell.State.ASKING) {
+                setupBox.addView(Button(this).apply {
+                    text = "Ask for root"
+                    setOnClickListener { AgentService.askForRoot() }
+                })
+            }
+        }
+        if (shellOn && (access == ShellAccess.SHIZUKU || access == ShellAccess.AUTO && rootState != RootShell.State.READY)) {
             val st = ShizukuShell.state()
             val ok = st == ShizukuShell.State.READY
             setupBox.addView(TextView(this).apply {
                 text = (if (ok) "[ok] " else "[ ! ] ") + "Shizuku: " + st.text +
-                    "\nNeeded by the Shizuku collectors. On a phone without root, start Shizuku again after each boot."
+                    "\nNeeded by the shell collectors. On a phone without root, start Shizuku again after each boot."
             })
             if (st == ShizukuShell.State.NO_PERMISSION) {
                 setupBox.addView(Button(this).apply {
@@ -253,12 +279,26 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun importText(text: String) {
+    private fun chooseShellAccess() {
+        AlertDialog.Builder(this)
+            .setTitle("How the shell collectors run")
+            .setItems(ShellAccess.entries.map { "${it.key}: ${it.text}" }.toTypedArray()) { _, i ->
+                val access = ShellAccess.entries[i]
+                changeConfig("Shell access: ${access.key}") { it.setShellAccess(access) }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun importText(text: String) = changeConfig("Config imported") { it.import(text) }
+
+    /** Changes the local config and uses it at once. */
+    private fun changeConfig(done: String, change: (ConfigStore) -> LoadedConfig) {
         try {
-            val loaded = ConfigStore(this).import(text)
+            val loaded = change(ConfigStore(this))
             AgentService.reload()
             val w = if (loaded.warnings.isEmpty()) "" else "\n" + loaded.warnings.joinToString("\n")
-            Toast.makeText(this, "Config imported$w", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, done + w, Toast.LENGTH_LONG).show()
         } catch (e: ConfigException) {
             notImported(e)
         } catch (e: java.io.IOException) {

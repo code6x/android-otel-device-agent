@@ -20,7 +20,7 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 - Names follow the OpenTelemetry semantic conventions where they exist
   (`hw.battery.*`, `system.memory.*`, `system.filesystem.*`, `system.network.io`, `system.uptime`),
   else `device.*`.
-- A state metric (status, plug, health, network type, Shizuku state) has one
+- A state metric (status, plug, health, network type, Shizuku state, shell state) has one
   point per possible value: 1 for the current one, 0 for the others.
 - If the phone does not give a value, the point is left out.
 - "Min Android" is empty when the metric works on every supported version
@@ -209,11 +209,12 @@ Default: on. Reads `PowerManager`.
 | `device.thermal.status` | gauge | `1` | none | `PowerManager.getCurrentThermalStatus()` | 10 (API 29) | 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown |
 | `device.thermal.headroom` | gauge | `1` | none | `PowerManager.getThermalHeadroom(0)`. Left out when the phone gives no value (NaN) | 11 (API 30) | Thermal headroom; 1.0 is where severe throttling starts |
 
-## Shizuku collectors
+## Shell collectors
 
-These four collectors run shell commands through Shizuku. They are **off by
-default**. Setup: see [Shizuku collectors](../README.md#shizuku-collectors-optional).
-If Shizuku is not ready, the collector sends nothing.
+These four collectors run shell commands, through Shizuku or as root
+(`shell.access`). They are **off by default**. Setup: see
+[Shell collectors](../README.md#shell-collectors-optional).
+If Shizuku or root is not ready, the collector sends nothing.
 
 ### Collector `apps`
 
@@ -242,7 +243,7 @@ One point for each sensor.
 ### Collector `batterystats`
 
 Sends no metric, only a log record (see [Log records](#log-records)). It reads
-`dumpsys batterystats --history`.
+`dumpsys -t 25 batterystats --history`.
 
 ## Collector-independent metrics (agent)
 
@@ -251,7 +252,8 @@ collector is due).
 
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
-| `device.agent.shizuku` | gauge | `1` | `shizuku.state`: `ready`, `not_running`, `no_permission`, `too_old` | Shizuku API (`Shizuku.pingBinder()`, `Shizuku.isPreV11()`, Shizuku permission check). Sent only when a Shizuku collector is on | | 1 for the current Shizuku state, 0 for the others |
+| `device.agent.shizuku` | gauge | `1` | `shizuku.state`: `ready`, `not_running`, `no_permission`, `too_old` | Shizuku API (`Shizuku.pingBinder()`, `Shizuku.isPreV11()`, Shizuku permission check). Sent only when a shell collector is on and uses Shizuku | | 1 for the current Shizuku state, 0 for the others |
+| `device.agent.shell` | gauge | `1` | `shell.state`: `shizuku`, `root`, `root_asking`, `root_refused`, `root_missing`, `root_no_answer`, `root_stopped` | `shell.access` from the config, and the answer of `su`. Sent only when a shell collector is on | | 1 for what is true now, 0 for the others. `shizuku`: the commands run through Shizuku (`device.agent.shizuku` has its state). `root`: they run as root. The others say why there is no root shell: `su` was started and did not answer yet; it gave no root (refused, or the root manager is not ready yet); there is no `su` for this app; no answer in 90 seconds; the shell ended and is opened again in some minutes. With `shell.access` `auto`, `shizuku` and one of these can both be 1 |
 | `device.agent.start_time` | gauge | `s` | none | Start time of the app process (the app's own clock) | | Start time of the app process, Unix seconds. A new value means a new process |
 | `device.agent.queue.size` | gauge | `By` | none | Size of the disk queue for metrics (the app's own queue) | | Bytes waiting in the metrics queue (log records are not counted) |
 | `device.agent.queue.dropped` | gauge | `{file}` | none | Counter of the app's two disk queues (metrics and logs) | | Queue files dropped since the service started, both queues together: by the size cap, by max age, or because the receiver refused them (HTTP 400, 413 or 422) |
@@ -298,7 +300,7 @@ severity `INFO`.
 | `device.boot.reason` | `boot_reason` | `device.boot.reason`: reason of this boot; `device.shutdown.reason`: reason of the last shutdown | `boot reason: <reason>; last shutdown reason: <reason>` | `getprop sys.boot.reason`, `getprop sys.boot.reason.last` | Once per boot. Time of the record: the boot time |
 | `device.agent.exit` | none (always on) | `device.agent.exit.reason`: `exit_self`, `signaled`, `low_memory`, `crash`, `crash_native`, `anr`, `initialization_failure`, `permission_change`, `excessive_resource_usage`, `user_requested`, `user_stopped`, `dependency_died`, `freezer`, `package_state_change`, `package_updated`, `other`, `unknown` (also a reason this version does not know); `device.agent.exit.importance` (of the process when it ended): `foreground`, `foreground_service`, `visible`, `perceptible`, `service`, `top_sleeping`, `cant_save_state`, `cached`, `empty`, `gone`, `unknown`; `device.agent.exit.status`: exit code or signal number (as text) | `app stopped: <reason>` | `ActivityManager.getHistoricalProcessExitReasons()`, Android 11+ (API 30). Its free-text description and traces are not read | At the service start, one for each end of an app process since the last one sent; the first time, all that Android still has (it keeps the last 16 or so). Without `exporter.logs_endpoint` they are skipped, not kept for later. Time of the record: the time of the exit. The resource attributes are those of the app that sends it, not of the one that stopped |
 | `device.agent.battery_save` | none (always on) | `device.agent.battery_save.state`: `on`, `off`; `device.agent.battery_save.reason`: `battery_saver`, `level`, `charger`, `config`; `device.battery.level`: percent (as text; left out when not known) | `battery save mode <on or off>: <reason> (battery <level>%)`, or `(battery level not known)` | Same as the metric `device.agent.battery_save` | At each start and end of battery save mode. At a start the reason says why it is on: `battery_saver`, `level`, or `config` (`battery_save.policy` is `always`). At an end it says what ended it: `charger`, `config` (a change of the config), `battery_saver` (Battery Saver went off) or `level` (the battery is 5 points above the level). When it started or ended while the app did not run, the record comes at the next start of the service. Time of the record: when the app saw the change, the time of the reading that comes with it |
-| `device.battery.history` | `batterystats` | `device.agent.gap.start`, `device.agent.gap.end`: UTC time as `yyyy-MM-ddTHH:mm:ssZ`. When there is a history, also: `device.battery.level.start`, `device.battery.level.end`, `device.battery.level.min`, `device.battery.level.max` (percent, as text); `device.battery.plug.changes`: each power source change with its time (empty when none) | With history: `battery from <start> to <end>: level <a>% to <b>% (min <c>%, max <d>%); power source changes: <list or none>`. Without: `no battery history for <start> to <end> (the history was reset or is empty)` | Shell command `dumpsys batterystats --history` | After a boot, or after a gap with no reading (more than 3 of the intervals in use, also those of battery save mode, and at least 5 min). A gap seen while Shizuku is not ready is kept and sent later. If the dump fails 3 times, the gap is dropped. Time of the record: the time of the reading |
+| `device.battery.history` | `batterystats` | `device.agent.gap.start`, `device.agent.gap.end`: UTC time as `yyyy-MM-ddTHH:mm:ssZ`. When there is a history, also: `device.battery.level.start`, `device.battery.level.end`, `device.battery.level.min`, `device.battery.level.max` (percent, as text); `device.battery.plug.changes`: each power source change with its time (empty when none) | With history: `battery from <start> to <end>: level <a>% to <b>% (min <c>%, max <d>%); power source changes: <list or none>`. Without: `no battery history for <start> to <end> (the history was reset or is empty)` | Shell command `dumpsys -t 25 batterystats --history` | After a boot, or after a gap with no reading (more than 3 of the intervals in use, also those of battery save mode, and at least 5 min). A gap seen while Shizuku or root is not ready is kept and sent later. If the dump fails 3 times, the gap is dropped. Time of the record: the time of the reading |
 
 ## Resource attributes
 

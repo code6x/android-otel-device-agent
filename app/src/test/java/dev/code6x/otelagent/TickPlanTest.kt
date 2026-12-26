@@ -37,4 +37,13 @@ class TickPlanTest {
         assertEquals(0L, p.nextDelay(1000, iv))
         assertEquals(listOf("battery"), p.due(1000, iv))
     }
+
+    @Test fun resetOfSomeReadsOnlyThese() {
+        val p = TickPlan()
+        val iv = mapOf("battery" to 60, "apps" to 60)
+        p.due(0, iv)
+        p.reset(listOf("apps", "boot_reason"))
+        assertEquals(listOf("apps"), p.due(10_000, iv))
+        assertEquals(50_000L, p.nextDelay(10_000, iv))
+    }
 }

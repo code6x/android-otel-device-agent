@@ -10,6 +10,11 @@ class TickPlan {
     /** Forget all due times: every enabled collector reads on the next tick. */
     fun reset() = nextDue.clear()
 
+    /** As above, only for these collectors. */
+    fun reset(names: List<String>) {
+        nextDue.keys.removeAll(names.toSet())
+    }
+
     /**
      * The collectors due at [now], from [intervals] (enabled collectors only, seconds).
      * A collector is due a little early ([SLACK_MS]), so a timer that fires early still reads.

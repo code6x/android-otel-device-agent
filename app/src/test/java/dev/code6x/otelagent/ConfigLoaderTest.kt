@@ -5,6 +5,7 @@ import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.CurrentUnit
 import dev.code6x.otelagent.config.SavePolicy
+import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.WakePolicy
@@ -171,6 +172,13 @@ class ConfigLoaderTest {
         assertRejected("""{"collectors": {"apps": {"packages": "nodot"}}}""", "not a package name")
         assertTrue(local("""{"collectors": {"apps": {"enabled": true}}}""").warnings.any { it.contains("packages is empty") })
         assertTrue(local("""{"collectors": {"apps": {"enabled": false}}}""").warnings.isEmpty())
+    }
+
+    @Test fun shellAccessValues() {
+        assertEquals(ShellAccess.SHIZUKU, local("{}").config.shellAccess)
+        for (a in ShellAccess.entries) assertEquals(a, local("""{"shell": {"access": "${a.key}"}}""").config.shellAccess)
+        for (bad in listOf("su", "Root", "")) assertRejected("""{"shell": {"access": "$bad"}}""", "shell > access: must be one of shizuku, root, auto")
+        assertRejected("""{"shell": {"access": true}}""", "must be text")
     }
 
     @Test fun badValuesAreRejected() {

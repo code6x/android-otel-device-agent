@@ -217,13 +217,13 @@ Android API it is read from, minimum Android version) is in the
 - `thermal_sensors` ¹ (off): temperature of each sensor
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
-dropped queue files, wake, battery save mode) with every reading. When a Shizuku collector is on, it also
-sends the Shizuku state. On Android 11+, each start of the service also sends one log record
+dropped queue files, wake, battery save mode) with every reading. When a shell collector is on, it also
+sends the way it runs (Shizuku or root) and the state of it. On Android 11+, each start of the service also sends one log record
 for each time the app was stopped since the last one (`device.agent.exit`: why, needs
 `exporter.logs_endpoint`). Each start and end of the
 [battery save mode](#battery-save-mode) sends one too (`device.agent.battery_save`).
 
-¹ A Shizuku collector: off by default, see [Shizuku collectors](#shizuku-collectors-optional).
+¹ A shell collector: off by default, see [Shell collectors](#shell-collectors-optional).
 
 The app does **not** collect the Wi-Fi name (SSID) or BSSID: Android needs the
 location permission for them.
@@ -275,6 +275,7 @@ default. Example (all keys):
     "batterystats":    { "enabled": false, "interval": 60 },
     "thermal_sensors": { "enabled": false, "interval": 60 }
   },
+  "shell": { "access": "shizuku" },
   "buffer": {
     "max_bytes": 20971520,
     "max_age": 604800
@@ -301,12 +302,13 @@ default. Example (all keys):
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
-| `collectors.NAME.enabled` | `false` | The Shizuku collectors: NAME is `apps`, `boot_reason`, `batterystats` or `thermal_sensors` |
+| `collectors.NAME.enabled` | `false` | The [shell collectors](#shell-collectors-optional): NAME is `apps`, `boot_reason`, `batterystats` or `thermal_sensors` |
 | `collectors.apps.packages` | empty | Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
 | `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage defaults to `3600`. |
 | `collectors.app_network.enabled` | `false` | Collect per-app network usage after Usage access is granted |
 | `collectors.app_network.backfill_start` | empty | First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
 | `collectors.battery.current_unit` | `auto` | Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
+| `shell.access` | `shizuku` | How the shell collectors run their commands: `shizuku`, `root` (with `su`), or `auto` (root when it is given, else Shizuku). Only the local config can set it, not managed configurations or OpAMP. See [Root](#root) |
 | `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first. Allowed: 65536 to 1073741824 |
 | `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped. Allowed: 60 to 7776000 |
 | `wake_policy` | `when_charging` | `never`, `when_charging` or `always`; see below |
@@ -318,7 +320,7 @@ default. Example (all keys):
 | `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
 
 A wrong value (a bad type, a number out of range, an unknown `wake_policy`,
-`battery_save.policy`, `compression` or `current_unit`, or an invalid `backfill_start` date)
+`battery_save.policy`, `compression`, `current_unit` or `shell.access`, or an invalid `backfill_start` date)
 rejects the whole import, and the config in use stays as it was. An unknown
 key is ignored with a warning.
 
@@ -405,7 +407,7 @@ the admin changes them (no restart).
 
 | Key | Type | Sets |
 |---|---|---|
-| `config_json` | text | A whole config document, the same shape as the local file. The keys below win over it |
+| `config_json` | text | A whole config document, the same shape as the local file. The keys below win over it. `shell.access` in it is not used |
 | `exporter_endpoint` | text | `exporter.endpoint` |
 | `interval` | number | `collectors.NAME.interval` of every collector |
 | `wake_policy` | choice | `wake_policy` |
@@ -464,7 +466,9 @@ with the name `""` (or as the only file).
   The last good config stays.
 - The app does not follow redirects of the OpAMP server: set the final address.
 - The OpAMP config may not change `opamp.*` keys (a server cannot cut itself
-  off). When OpAMP is turned off, or `opamp.endpoint` changes, the saved OpAMP
+  off), and not `shell.access` (only the user of the phone can give root). Such
+  keys are left out with a warning, and the rest of the config is used. When
+  OpAMP is turned off, or `opamp.endpoint` changes, the saved OpAMP
   config is not used either.
 
 The app also reports its effective config (header values are hidden, and so are
@@ -494,17 +498,18 @@ docker run --rm -p 127.0.0.1:4320:4320 -p 127.0.0.1:4321:4321 opamp-example -no-
 4. Save `{"wake_policy": "sometimes"}`: logcat `OpAMP config refused`, the
    server log `RemoteConfigStatus=FAILED`, and the last config stays.
 
-## Shizuku collectors (optional)
+## Shell collectors (optional)
 
-Four collectors need the rights of the shell user (as `adb shell`). The app
-gets them through [Shizuku](https://github.com/RikkaApps/Shizuku). They are
-**off by default**. Without Shizuku the app works as before.
+Four collectors need more rights than an app has: those of the shell user (as
+`adb shell`), or root. They are **off by default**. The app runs their commands
+through [Shizuku](#shizuku) (default) or, on a rooted phone, [as root](#root).
+Without both, the other collectors work as before.
 
 | collector | what | command |
 |---|---|---|
 | `apps` | is each package in `collectors.apps.packages` running | `ps -A -o NAME` |
 | `boot_reason` | boot and last shutdown reason: a metric, and one log record per boot (`device.boot.reason`) | `getprop sys.boot.reason`, `getprop sys.boot.reason.last` |
-| `batterystats` | after a boot, or a gap with no reading (more than 3 of the intervals in use, and at least 5 min): one log record (`device.battery.history`) with the battery level at the start and end, min and max, and each change of the power source in that time | `dumpsys batterystats --history` |
+| `batterystats` | after a boot, or a gap with no reading (more than 3 of the intervals in use, and at least 5 min): one log record (`device.battery.history`) with the battery level at the start and end, min and max, and each change of the power source in that time | `dumpsys -t 25 batterystats --history` |
 | `thermal_sensors` | temperature of each sensor | `dumpsys thermalservice` |
 
 Log records go to `exporter.logs_endpoint`; when it is empty, they are not sent.
@@ -512,7 +517,14 @@ When the `batterystats` dump fails 3 times for one gap (time-out or error), that
 The `batterystats` history is limited: the phone resets it, for example after a
 full charge. Then the record says there is no history for that time.
 
-**Setup:**
+These are all the commands. Their text is fixed in the app
+(`collect/Shell.kt`): nothing from a config gets into a command. Also the
+package names in `collectors.apps.packages` do not: the app looks for them in
+the output of `ps`.
+
+### Shizuku
+
+[Shizuku](https://github.com/RikkaApps/Shizuku) runs commands as the shell user.
 
 1. Install Shizuku (Google Play, or the APK from its GitHub releases) and
    start it, as its app explains: with **root**, with **wireless debugging**
@@ -529,7 +541,7 @@ trusted Wi-Fi network (a setting in the Shizuku app). With root, Shizuku can
 start at boot.
 
 Until Shizuku runs, the app keeps running: the other collectors send as
-usual, the Shizuku collectors show **not available** with the reason on the
+usual, the shell collectors show **not available** with the reason on the
 app screen, and `device.agent.shizuku` says which state it is (`not_running`,
 `no_permission`, `too_old`). A boot or gap seen meanwhile is kept, and its
 `batterystats` record is sent once Shizuku runs. Shizuku sends its connection
@@ -537,6 +549,38 @@ to the app when it starts, so the app does not need a restart.
 
 The shell user cannot read `/sys/class/power_supply` on some phones (HyperOS 2:
 "Permission denied"), so no collector uses it.
+
+### Root
+
+On a rooted phone the app can run the same commands with `su`. Then nobody has
+to start Shizuku after a boot. This is **not tested on a real rooted phone yet**,
+only with scripts in place of `su`.
+
+1. Turn on the collectors you want, as for Shizuku.
+2. Open this app. In the setup list, press **Shell access: shizuku (change)** and
+   choose `root` or `auto`. Or set `"shell": {"access": "root"}` in the local
+   config. Managed configurations and OpAMP cannot set it.
+3. Allow root when your root manager (Magisk, KernelSU, APatch) asks. Some do not
+   ask: then allow this app in the root manager, and press **Ask for root**.
+
+`root` uses only root. `auto` uses Shizuku until root is given, and then root.
+
+- **What runs as root:** only the commands in the table above, and `echo` lines
+  that mark the end and the exit code of each command.
+- **One `su` shell** stays open, so the root manager does not show a message or
+  write a log line for each reading. The app closes it when no shell collector is on, when
+  `shell.access` changes, and when the service stops. If it ends, or a command
+  gives no answer in time, the app opens a new one, at most once in 10 minutes.
+- **No root** (refused, no `su`, or no answer in 90 seconds): the app screen shows
+  the reason, and the other collectors send as usual. The app tries again after 6 hours, after
+  a boot, and at once when you press **Ask for root** or change `shell.access`. When root was
+  given before, the root manager may only be late: then it first tries again
+  after 1, 2, 4 and 8 minutes.
+- `device.agent.shell` says which way is in use, and why root is not
+  ([metrics reference](docs/metrics.md#collector-independent-metrics-agent)).
+
+To take root back, choose `shizuku` in this app, and remove the app in the root
+manager.
 
 ## `wake_policy`: waking the CPU
 

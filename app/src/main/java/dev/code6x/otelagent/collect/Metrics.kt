@@ -61,7 +61,7 @@ object Metrics {
     val THERMAL_STATUS = MetricDef("device.thermal.status", "1", "Thermal status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown")
     val THERMAL_HEADROOM = MetricDef("device.thermal.headroom", "1", "Thermal headroom; 1.0 is where severe throttling starts")
 
-    // Shizuku collectors (off by default)
+    // shell collectors (off by default)
     val APP_RUNNING = MetricDef("device.app.running", "1", "1 when the app (package) has a running process")
     val BOOT_REASON = MetricDef("device.boot.reason", "1", "Always 1; the attributes hold the boot and last shutdown reason")
     val THERMAL_TEMPERATURE = MetricDef("device.thermal.temperature", "Cel", "Temperature of each thermal sensor")
@@ -73,6 +73,7 @@ object Metrics {
     val AGENT_WAKE = MetricDef("device.agent.wake", "1", "1 when the timer wakes the CPU for readings (wake_policy)")
     val AGENT_BATTERY_SAVE = MetricDef("device.agent.battery_save", "1", "1 when battery save mode is on: longer intervals (battery_save)")
     val AGENT_SHIZUKU = MetricDef("device.agent.shizuku", "1", "1 for the current Shizuku state, 0 for the others; sent when a Shizuku collector is on")
+    val AGENT_SHELL = MetricDef("device.agent.shell", "1", "1 for the way the shell collectors use, or why root is not used, 0 for the others; sent when a shell collector is on")
 
     val ALL = listOf(
         BATTERY_CHARGE, BATTERY_VOLTAGE, BATTERY_TEMPERATURE, BATTERY_CURRENT, BATTERY_CHARGE_COUNTER,
@@ -85,7 +86,7 @@ object Metrics {
         MEMORY_LIMIT, MEMORY_USAGE, MEMORY_LOW, FS_LIMIT, FS_USAGE,
         THERMAL_STATUS, THERMAL_HEADROOM,
         APP_RUNNING, BOOT_REASON, THERMAL_TEMPERATURE,
-        AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU,
+        AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU, AGENT_SHELL,
     )
 }
 

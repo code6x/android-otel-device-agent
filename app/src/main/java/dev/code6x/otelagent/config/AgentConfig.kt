@@ -45,6 +45,18 @@ enum class Compression(val key: String) {
     }
 }
 
+/** How the shell collectors run their commands. Only the local config can set it. */
+enum class ShellAccess(val key: String, val text: String) {
+    SHIZUKU("shizuku", "through Shizuku (default)"),
+    ROOT("root", "as root, with su"),
+    AUTO("auto", "as root when it is given, else through Shizuku"),
+    ;
+
+    companion object {
+        fun parse(key: String): ShellAccess? = entries.firstOrNull { it.key == key }
+    }
+}
+
 /** Unit of the raw BATTERY_PROPERTY_CURRENT_NOW value. Android says µA; some phones give mA. */
 enum class CurrentUnit(val key: String) {
     AUTO("auto"),
@@ -99,6 +111,7 @@ data class AgentConfig(
     val appPackages: List<String> = emptyList(),
     val opamp: OpampConfig = OpampConfig(enabled = true, endpoint = ""),
     val appNetworkBackfillStart: LocalDate? = null,
+    val shellAccess: ShellAccess = ShellAccess.SHIZUKU,
 ) {
     fun collector(name: String): CollectorConfig =
         collectors[name] ?: CollectorConfig(enabled = false, intervalSeconds = DEFAULT_INTERVAL)
@@ -116,9 +129,9 @@ data class AgentConfig(
 
     companion object {
         const val DEFAULT_INTERVAL = 60
-        /** Collectors that run shell commands through Shizuku. All are off by default. */
-        val SHIZUKU_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors")
-        val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME) + SHIZUKU_COLLECTORS
+        /** Collectors that run shell commands, see [ShellAccess]. All are off by default. */
+        val SHELL_COLLECTORS = listOf("apps", "boot_reason", "batterystats", "thermal_sensors")
+        val COLLECTORS = listOf("battery", "power", "boot", "network", "device", "thermal", AppNetworkHistory.NAME) + SHELL_COLLECTORS
     }
 }
 

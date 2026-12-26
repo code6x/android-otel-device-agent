@@ -17,7 +17,7 @@ interface Collector {
 
 object Collectors {
     /** [config] gives the config in use at each reading. */
-    fun create(context: Context, config: () -> AgentConfig): List<Collector> {
+    fun create(context: Context, shell: Shell, config: () -> AgentConfig): List<Collector> {
         val c = context.applicationContext
         return listOf(
             BatteryCollector(c) { config().batteryCurrentUnit },
@@ -26,10 +26,10 @@ object Collectors {
             NetworkCollector(c),
             DeviceCollector(c),
             ThermalCollector(c),
-            AppsCollector { config().appPackages },
-            BootReasonCollector(c),
-            BatteryStatsCollector(c) { config().collector("batterystats").intervalSeconds },
-            ThermalSensorsCollector(),
+            AppsCollector(shell) { config().appPackages },
+            BootReasonCollector(c, shell),
+            BatteryStatsCollector(c, shell) { config().collector("batterystats").intervalSeconds },
+            ThermalSensorsCollector(shell),
         )
     }
 }

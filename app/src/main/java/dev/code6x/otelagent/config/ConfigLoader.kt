@@ -60,6 +60,9 @@ object ConfigLoader {
             "batterystats": {"enabled": false, "interval": 60},
             "thermal_sensors": {"enabled": false, "interval": 60}
           },
+          "shell": {
+            "access": "shizuku"
+          },
           "buffer": {
             "max_bytes": 20971520,
             "max_age": 604800
@@ -157,6 +160,11 @@ object ConfigLoader {
                 if (source == Source.OPAMP && p[0] == "opamp") {
                     // The server must not move or turn off its own connection.
                     warnings += "${p.joinToString(" > ")} (${source.label}): not allowed from OpAMP, not used"
+                    continue
+                }
+                if (source != Source.LOCAL_FILE && p[0] == "shell") {
+                    // Root is for the user of the phone to give, not for a server or an admin.
+                    warnings += "${p.joinToString(" > ")} (${source.label}): only the local config can set it, not used"
                     continue
                 }
                 if (!known(p)) {
@@ -264,6 +272,8 @@ object ConfigLoader {
             ?: throw ConfigException("${name(p.toList())}: must be one of ${WakePolicy.entries.joinToString { it.key }}")
         val savePolicy = SavePolicy.parse(str("battery_save", "policy"))
             ?: throw ConfigException("battery_save > policy: must be one of ${SavePolicy.entries.joinToString { it.key }}")
+        val shellAccess = ShellAccess.parse(str("shell", "access"))
+            ?: throw ConfigException("shell > access: must be one of ${ShellAccess.entries.joinToString { it.key }}")
         val unit = CurrentUnit.parse(str("collectors", "battery", "current_unit"))
             ?: throw ConfigException("collectors > battery > current_unit: must be one of ${CurrentUnit.entries.joinToString { it.key }}")
         val appPackages = str("collectors", "apps", "packages").split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -319,6 +329,7 @@ object ConfigLoader {
             batteryCurrentUnit = unit,
             appPackages = appPackages,
             appNetworkBackfillStart = backfillStart,
+            shellAccess = shellAccess,
             opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),
         )
     }
