@@ -18,7 +18,7 @@ unit, and VictoriaMetrics keeps the names as the app sends them. If you changed 
 files whose names look like yours. The dashboard for VictoriaMetrics also uses its function
 `increase_prometheus`. For a Prometheus that keeps the dots, replace it with `increase`.
 
-They use only metrics that the app sends with its default settings. Tested with Grafana 13.4.1 and
+All but the [map](#the-map) use only metrics that the app sends with its default settings. Tested with Grafana 13.4.1 and
 12.4.18, Prometheus 3.17.0 and VictoriaMetrics 1.156.0. VictoriaMetrics before 1.137.0 cannot give Grafana the
 list of devices.
 
@@ -59,6 +59,17 @@ A line has no break when the gap between two readings is less than an hour: that
 phone sleeps. A longer gap stays open. The panel **Readings** says if the readings should
 come on time.
 
+## The map
+
+The last part, **Location**, is closed: open it with a click. It has a map with the newest position of
+each device, for the collector [`location`](../README.md#location-optional), which is off by default.
+Point at a device to see how old its position is, and how exact.
+
+When the part is open, your browser loads the map from servers on the internet: with the default settings from
+CARTO, and its fonts from jsDelivr. They can see your IP address and which area you look at: with
+one device on the map, the streets around it. They get no device name. You can choose another map:
+[Grafana docs](https://grafana.com/docs/grafana/latest/panels-visualizations/visualizations/geomap/).
+
 ## Use the alert rules
 
 - Prometheus: add the file to `rule_files` in `prometheus.yml`.
@@ -94,6 +105,33 @@ Why these times:
 - With longer intervals change the times too: `[20m]` must be longer than the interval of the collector
   `battery`, and `[1h]` longer than the shortest interval you use. The same goes for `battery_save.interval`.
 - After more than a day without any reading, `DeviceDataDropped` cannot see what was dropped in that time.
+
+### No new position
+
+There is no ready rule for this: with `mode` `passive` a phone can be without a new position for days, and
+that is no problem. For a device with `mode` `active` that is always on a charger, you can add
+this rule. It fires when the newest position is more than 6 hours old, although other readings come on time:
+
+```yaml
+# Prometheus
+- alert: DeviceNoPosition
+  expr: |
+    time() - max by (device_id) (last_over_time(device_location_time_seconds{device_id="test-device"}[1d])) > 6 * 3600
+    and on (device_id)
+    device_agent_wake_ratio == 1
+
+# VictoriaMetrics
+- alert: DeviceNoPosition
+  expr: |
+    time() - max by ("device.id") (last_over_time({"device.location.time", "device.id"="test-device"}[1d])) > 6 * 3600
+    and on ("device.id")
+    {"device.agent.wake"} == 1
+```
+
+- 6 hours is for the default `max_age` of 15 minutes. Take a time longer than two times your `max_age`: a request
+  that finds nothing, for example indoors, is normal.
+- It ends a day after the last position, also when nothing is repaired, and it does not see a device that never sent one.
+- Do not use it with `battery_save.policy` `always`: then the app makes no requests.
 
 ## Change them
 

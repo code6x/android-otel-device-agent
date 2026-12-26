@@ -26,6 +26,10 @@ PROMETHEUS = {
     "system.memory.usage": "system_memory_usage_bytes",
     "system.memory.limit": "system_memory_limit_bytes",
     "system.uptime": "system_uptime_seconds",
+    "device.location.latitude": "device_location_latitude_deg",
+    "device.location.longitude": "device_location_longitude_deg",
+    "device.location.time": "device_location_time_seconds",
+    "device.location.accuracy": "device_location_accuracy_meters",
     "device.agent.wake": "device_agent_wake_ratio",
     "device.agent.battery_save": "device_agent_battery_save_ratio",
     "device.agent.queue.size": "device_agent_queue_size_bytes",
@@ -78,6 +82,8 @@ class Names:
 ON_BATTERY = ("battery.plug", "=", "none")
 USED_SPACE = ("system.filesystem.state", "=", "used")
 USED_MEMORY = ("system.memory.state", "=", "used")
+
+LOCATION = "Location (when the collector is on)"
 
 LOW_BATTERY = 0.2
 HOT_BATTERY = 45
@@ -213,6 +219,64 @@ def states(title, text, expr, legend, values, width=12):
     )
 
 
+def table(n, columns):
+    """One line for each device: the queries, and the steps that make one table of them. `columns`: (name, query)"""
+    key = n.field("device.id")
+    refs = [f"Value #{chr(65 + i)}" for i in range(len(columns))]
+    return [(expr, {"format": "table", "instant": True, "range": False}) for _, expr in columns], [
+        {"id": "joinByField", "options": {"byField": key, "mode": "outer"}},
+        {"id": "filterFieldsByName", "options": {"include": {"names": [key, *refs]}}},
+        {"id": "organize", "options": {
+            "indexByName": {f: i for i, f in enumerate([key, *refs])},
+            "renameByName": {key: "Device", **{ref: name for ref, (name, _) in zip(refs, columns)}},
+        }},
+    ]
+
+
+def overrides(columns):
+    return [
+        {"matcher": {"id": "byName", "options": name}, "properties": [{"id": k, "value": v} for k, v in props.items()]}
+        for name, props in columns
+    ]
+
+
+def positions(n):
+    """The newest position of each device on a map. It can be up to 3 days old."""
+    window = "3d:1m"
+    targets, steps = table(n, [
+        ("Latitude", n.last("device.location.latitude", window=window)),
+        ("Longitude", n.last("device.location.longitude", window=window)),
+        ("Measured", f"1000 * {n.last('device.location.time', window=window)}"),
+        ("Accuracy", n.last("device.location.accuracy", window=window)),
+    ])
+    return panel(
+        "geomap", "Newest position", "The newest position of each device in the 3 days before the end of the time range. "
+        "Point at a device to see when it was measured. Your browser loads the map from a map server on the internet.",
+        targets, 24, {"color": {"mode": "fixed", "fixedColor": "blue"}},
+        {
+            "view": {"id": "fit", "allLayers": True, "lat": 0, "lon": 0, "zoom": 15, "padding": 15},
+            "basemap": {"type": "default", "name": "Map", "config": {}},
+            "layers": [{
+                "type": "markers", "name": "Devices", "tooltip": True,
+                "location": {"mode": "coords", "latitude": "Latitude", "longitude": "Longitude"},
+                "config": {"showLegend": False, "style": {
+                    "color": {"fixed": "blue"}, "opacity": 0.9, "size": {"fixed": 7, "min": 2, "max": 15},
+                    "symbol": {"mode": "fixed", "fixed": "img/icons/marker/circle.svg"},
+                    "text": {"mode": "field", "field": "Device", "fixed": ""},
+                    "textConfig": {"fontSize": 13, "offsetX": 0, "offsetY": -16, "textAlign": "center", "textBaseline": "middle"},
+                }},
+            }],
+            "controls": {"showZoom": True, "mouseWheelZoom": False, "showAttribution": True, "showScale": True},
+            "tooltip": {"mode": "details"},
+        },
+        overrides=overrides([
+            ("Latitude", {"decimals": 5}), ("Longitude", {"decimals": 5}),
+            ("Measured", {"unit": "dateTimeFromNow"}), ("Accuracy", {"unit": "lengthm", "decimals": 0}),
+        ]),
+        transformations=steps,
+    )
+
+
 def devices(n):
     """One line for each device, with its last values. They can be up to 3 days old."""
     window = "3d:1m"
@@ -231,24 +295,12 @@ def devices(n):
          {"unit": "percentunit", "decimals": 0, **colored, "thresholds": {"mode": "absolute", "steps": red_from(FULL_STORAGE)}}),
         ("Time since restart", n.last("system.uptime", window=window), {"unit": "s", "decimals": 1}),
     ]
-    key = n.field("device.id")
-    refs = [f"Value #{chr(65 + i)}" for i in range(len(columns))]
+    targets, steps = table(n, [(name, expr) for name, expr, _ in columns])
     return panel(
-        "table", "Devices", "The last values of each device in the 3 days before the end of the time range.",
-        [(expr, {"format": "table", "instant": True, "range": False}) for _, expr, _ in columns], 24,
+        "table", "Devices", "The last values of each device in the 3 days before the end of the time range.", targets, 24,
         {"custom": {"align": "left"}}, {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "Device", "desc": False}]},
-        overrides=[
-            {"matcher": {"id": "byName", "options": name}, "properties": [{"id": k, "value": v} for k, v in props.items()]}
-            for name, _, props in columns
-        ],
-        transformations=[
-            {"id": "joinByField", "options": {"byField": key, "mode": "outer"}},
-            {"id": "filterFieldsByName", "options": {"include": {"names": [key, *refs]}}},
-            {"id": "organize", "options": {
-                "indexByName": {f: i for i, f in enumerate([key, *refs])},
-                "renameByName": {key: "Device", **{ref: name for ref, (name, _, _) in zip(refs, columns)}},
-            }},
-        ],
+        overrides=overrides([(name, props) for name, _, props in columns]),
+        transformations=steps,
     )
 
 
@@ -303,19 +355,23 @@ def dashboard(n, name):
                   (n.grown("device.agent.queue.dropped", "1h") + " > 0", device + " dropped files"),
                   width=8, min=0, decimals=0, noValue="No problems"),
         ]),
+        (LOCATION, 14, [positions(n)]),
     ]
     panels, y = [], 0
     for title, height, row in rows:
+        # Closed: the collector is off by default, and a closed part asks the database and the map server for nothing.
+        closed = title == LOCATION
         if title:
-            panels.append({"type": "row", "title": title, "collapsed": False, "panels": [], "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}})
+            panels.append({"type": "row", "title": title, "collapsed": closed, "panels": row if closed else [], "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}})
             y += 1
         x = 0
         for p in row:
             p["gridPos"] = {"x": x, "y": y, "w": p["gridPos"]["w"], "h": height}
             x += p["gridPos"]["w"]
-            panels.append(p)
+            if not closed:
+                panels.append(p)
         y += height
-    for i, p in enumerate(panels):
+    for i, p in enumerate([*panels, *(p for row in panels for p in row.get("panels", []))]):
         p["id"] = i + 1
     query = f"label_values({Names(n.dots).series('device.agent.wake')}, {n.label('device.id')})"
     return {
