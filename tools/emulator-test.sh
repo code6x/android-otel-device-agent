@@ -97,9 +97,10 @@ done
 for test in "$@"; do
   echo "== $test"; began=$SECONDS
   if [ "$test" = update ]; then "$(dirname "$0")/update-test.sh" "$T/OLD.apk" "$T/NEW.apk"
-  else (rm -f "$T/waiting"; fresh "$T/NEW.apk" "$test"; "test_$test"; finish); fi
+  else (failed=0; rm -f "$T/waiting"; fresh "$T/NEW.apk" "$test"; "test_$test"; finish); fi
   code=$?; echo "== $test: $((SECONDS - began)) s"
-  [ $code -ne 3 ] || exit 3
+  # No more tests; but a test that failed before is still a result.
+  [ $code -ne 3 ] || exit $((failed ? 1 : 3))
   [ $code -eq 0 ] || failed=1
 done
 exit $failed

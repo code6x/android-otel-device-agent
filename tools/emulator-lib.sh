@@ -16,10 +16,15 @@ ok() { echo "ok      $*"; }
 bad() { echo "FAILED  $*"; failed=1; }
 check() { local text=$1; shift; if "$@"; then ok "$text"; else bad "$text"; return 1; fi; }
 is_here() { adb get-state > /dev/null 2>&1; }
-# When the emulator is gone, there is no result, and `adb logcat` waits for ever. In CI also a note on the page of the run.
+receiver_is_here() { curl -sf "$VM/health" > /dev/null; }
+# When the emulator or the receiver is gone, there is no result, and `adb logcat` waits for ever.
+# In CI also a note on the page of the run.
 must_be_here() {
-  is_here && return
-  echo "${GITHUB_ACTIONS:+::error::}The emulator itself ended or hangs, so this is no result about the app: $(adb get-state 2>&1)"; exit 3
+  local gone
+  if ! is_here; then gone="The emulator itself ended or is offline ($(adb get-state 2>&1))"
+  elif ! receiver_is_here; then gone="The receiver at $VM ended"
+  else return; fi
+  echo "${GITHUB_ACTIONS:+::error::}$gone, so this is no result about the app"; exit 3
 }
 app_log() {
   mkdir -p "$LOGS"; adb logcat -d > "$LOGS/$ID.log"; adb exec-out screencap -p > "$LOGS/$ID.png"
@@ -46,7 +51,7 @@ emulator_ready() {
   local no=
   if ! is_here; then no="no emulator, or more than one (set ANDROID_SERIAL)"
   elif [ "$(sh_ getprop ro.kernel.qemu)$(sh_ getprop ro.boot.qemu)" = "" ]; then no="not an emulator: this test removes the app"
-  elif ! curl -sf "$VM/health" > /dev/null; then no="no VictoriaMetrics at $VM"
+  elif ! receiver_is_here; then no="no VictoriaMetrics at $VM"
   elif ! until_true 30 is_root; then no="no root on this emulator"
   else return; fi
   bad "$no"; exit 3
