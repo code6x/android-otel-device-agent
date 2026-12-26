@@ -13,9 +13,10 @@ A dashboard and alert rules to start with, for Prometheus and for VictoriaMetric
 | Name of a metric | `hw_battery_charge_ratio` | `hw.battery.charge` |
 | Name of the device label | `device_id` | `device.id` |
 
-They differ only in the names. By default Prometheus changes the dots to underscores and adds the
+They differ in the names: by default Prometheus changes the dots to underscores and adds the
 unit, and VictoriaMetrics keeps the names as the app sends them. If you changed that, take the
-files whose names look like yours.
+files whose names look like yours. The dashboard for VictoriaMetrics also uses its function
+`increase_prometheus`. For a Prometheus that keeps the dots, replace it with `increase`.
 
 They use only metrics that the app sends with its default settings. Tested with Grafana 13.4.1 and
 12.4.18, Prometheus 3.17.0 and VictoriaMetrics 1.156.0. VictoriaMetrics before 1.137.0 cannot give Grafana the
@@ -86,7 +87,7 @@ Why these times:
   place of `[1h]`.
 - **App 0.5.0 and older:** a phone that falls asleep right after it is taken off the charger may not send
   the 0 before. Then `DeviceNoData` is a false alert, and ends with the next reading. Newer
-  versions send a reading at once.
+  versions send a reading at once, if there is a network.
 - **A low battery** looks a day back: the phone sends a reading at 20 %, and can then sleep until it is
   empty. If you changed `battery_save.level`, change the `0.2` too.
 - **After 3 days** without data a device counts as removed, and its alerts end.
