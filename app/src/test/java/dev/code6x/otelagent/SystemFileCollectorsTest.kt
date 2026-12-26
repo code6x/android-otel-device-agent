@@ -118,6 +118,12 @@ class SystemFileCollectorsTest {
         )
         assertEquals(charger("usb", "USB_DCP", 5.012, 0.48), read("USB_DCP"))
         assertEquals(charger("usb", "USB_PD", 5.012, 0.48), read("Unknown"))
+        // The files of the kernel's documentation come first.
+        val all = supply(
+            "usb", "type" to "USB", "real_type" to "USB_DCP", "usb_type" to "[CDP]", "online" to "1",
+            "input_current_now" to "480000", "current_now" to "470000",
+        )
+        assertEquals(charger("usb", "CDP", null, 0.47), read(all, ::ChargerCollector))
     }
 
     @Test fun millivolts() {

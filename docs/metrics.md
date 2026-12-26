@@ -360,7 +360,7 @@ Only with root. One point for each power source that is connected (it has a file
 - Which files there are depends on the driver. One that is missing is not sent.
 - Some drivers give the current in mA, not in µA: then it is 1,000 times too small.
 - A chip inside the phone can be there as a source too, for example the one that
-  charges the battery. Its voltage is that of the battery.
+  charges the battery. Its voltage can be that of the battery.
 
 ### Collector `batterystats`
 
