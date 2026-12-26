@@ -7,7 +7,6 @@ import android.net.TrafficStats
 import android.net.wifi.SupplicantState
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.SystemClock
 import android.telephony.CellSignalStrengthCdma
 import android.telephony.CellSignalStrengthGsm
 import android.telephony.CellSignalStrengthLte
@@ -43,7 +42,7 @@ class NetworkCollector(private val context: Context) : Collector {
 
     /** Interface to network type, for each network seen since the app process started. */
     private val interfaces = sortedMapOf<String, String>()
-    private var bootMs = 0L
+    private val prefs = context.getSharedPreferences("network_counter", Context.MODE_PRIVATE)
 
     override fun collect(): List<Reading> = map(read())
 
@@ -58,17 +57,25 @@ class NetworkCollector(private val context: Context) : Collector {
         // comes from the network's transports and the supplicant state. RSSI -127: no value.
         @Suppress("DEPRECATION")
         val wifiConnected = "wifi" in types || info?.supplicantState == SupplicantState.COMPLETED
-        bootMs = counterStart(bootMs, System.currentTimeMillis() - SystemClock.elapsedRealtime())
         return NetworkSnapshot(
             connected = caps != null,
             types = types,
             wifiConnected = wifiConnected,
             rssiDbm = info?.rssi?.takeIf { wifiConnected && it > -127 },
             linkSpeedMbps = info?.linkSpeed?.takeIf { wifiConnected && it > 0 },
-            bootMs = bootMs,
+            bootMs = readCounterStart(),
             interfaces = readInterfaces(cm),
             mobileDbm = readMobileDbm(),
         )
+    }
+
+    /** Kept on disk: after a restart of the app the start time must be the same, or it is a new counter. */
+    private fun readCounterStart(): Long {
+        val boot = BootCollector.read(context)
+        val held = prefs.getLong("start_ms", 0)
+        val start = counterStart(held, prefs.getInt("boot_count", -1), boot)
+        if (start != held) prefs.edit().putLong("start_ms", start).putInt("boot_count", boot.bootCount ?: -1).apply()
+        return start
     }
 
     private fun types(caps: NetworkCapabilities?): Set<String> {
@@ -95,7 +102,10 @@ class NetworkCollector(private val context: Context) : Collector {
         for (network in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(network) ?: continue
             val iface = cm.getLinkProperties(network)?.interfaceName ?: continue
-            countedAs(types(caps), caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))?.let { interfaces[iface] = it }
+            // DUN: the connection some operators want for the hotspot.
+            val internet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_DUN)
+            countedAs(iface, types(caps), internet)?.let { interfaces[iface] = it }
         }
         return interfaces.map { (iface, type) ->
             InterfaceBytes(
@@ -114,8 +124,8 @@ class NetworkCollector(private val context: Context) : Collector {
         if (!SubscriptionManager.isValidSubscriptionId(sim)) return emptyMap()
         val signal = try {
             context.getSystemService(TelephonyManager::class.java)?.createForSubscriptionId(sim)?.signalStrength
-        } catch (e: UnsupportedOperationException) {
-            null // Android 15+: a device without a mobile radio.
+        } catch (e: RuntimeException) {
+            null // Android 15+ without a mobile radio; or a phone maker's own check. The other readings go on.
         }
         val out = mutableMapOf<String, Int>()
         for (s in signal?.cellSignalStrengths.orEmpty()) {
@@ -156,11 +166,12 @@ class NetworkCollector(private val context: Context) : Collector {
 
         /**
          * The type the bytes of a network are counted under; null when they are not counted:
-         * a VPN (its bytes are also counted on the network below it), and a network without
-         * internet (the one for calls, the own hotspot).
+         * a VPN or an operator's tunnel ("ipsec0", of type "cell"), because its bytes are also
+         * counted on the network below it, and a network without internet (the one for calls,
+         * the own hotspot).
          */
-        fun countedAs(types: Set<String>, internet: Boolean): String? =
-            if (internet && "vpn" !in types) types.firstOrNull() else null
+        fun countedAs(iface: String, types: Set<String>, internet: Boolean): String? =
+            if (internet && "vpn" !in types && !iface.startsWith("ipsec")) types.firstOrNull() else null
 
         /**
          * The bytes of an interface; [read] gives one counter, -1 when Android has no value.
@@ -173,7 +184,13 @@ class NetworkCollector(private val context: Context) : Collector {
             return if (first < 0 || v4 < 0) null else first + v4
         }
 
-        /** The boot time [now], but [held] while they are close: a start time that moves is a new counter. */
-        fun counterStart(held: Long, now: Long): Long = if (abs(now - held) > 120_000) now else held
+        /**
+         * The boot time (Unix ms), but [heldMs] in the same boot while the clock did not move much:
+         * a start time that moves is a new counter. [heldCount] is -1 when there is no boot count.
+         */
+        fun counterStart(heldMs: Long, heldCount: Int, now: BootSnapshot): Long {
+            val nowMs = now.wallMs - now.elapsedMs
+            return if (heldCount != (now.bootCount ?: -1) || abs(nowMs - heldMs) > 120_000) nowMs else heldMs
+        }
     }
 }

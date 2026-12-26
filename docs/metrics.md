@@ -89,23 +89,25 @@ Default: on. Reads `ConnectivityManager`, `WifiManager`, `TelephonyManager` and
 ### Mobile signal
 
 - With two SIMs it is the signal of the SIM that is set for mobile data. Without
-  a SIM, without signal or in airplane mode there is no point.
+  a SIM or in airplane mode there is no point.
 - 5G that works together with 4G gives two points, `nr` and `lte`.
 - Do not compare the dBm of two radio types: each measures something else. By Android's
   default limits `lte` is "great" from -98 and "poor" below -118; `gsm` is "great" from
   -89 and "poor" below -103.
-- It is the last value Android has from the modem. On Android 11 or newer each reading
-  also asks the modem for a new value, so the value can be as old as one interval. On
-  Android 10 it can be older when the screen is off and the phone is on battery.
+- It is the last value Android has from the modem; a reading does not wake the modem.
+  With the screen off and the phone on battery, Android usually gets no new values. Then
+  the value can be hours old, also when the signal is lost since. For the signal at a
+  place, look at the readings with the screen on (`device.screen.on`) or on a charger.
 
 ### Network bytes
 
 - The counter of an interface starts at the boot (the start time in the points). It
   goes on when the network is off and on again, or when the app starts again. After a
   reboot it starts at 0.
-- The sum over all interfaces is the traffic of the device, and no byte is in it twice:
-  the bytes of a VPN are counted only on the network below it, and traffic inside the
-  device (loopback) is not counted. Traffic in the local network over Wi-Fi is counted. With
+- The sum over all interfaces is the internet traffic of the device, and no byte is in it
+  twice: the bytes of a VPN or of an operator's tunnel (`ipsec0`) are counted only on the
+  network below it. Traffic inside the device (loopback), calls over 4G or 5G and MMS on
+  a connection of their own are not counted. Traffic in the local network over Wi-Fi is. With
   the hotspot on, its mobile data is counted; its Wi-Fi side is not, when the hotspot has
   an interface of its own.
 - A network is seen when it is connected at a reading. After that its interface is

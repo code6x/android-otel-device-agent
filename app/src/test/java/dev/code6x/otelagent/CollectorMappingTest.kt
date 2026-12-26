@@ -181,14 +181,16 @@ class CollectorMappingTest {
     }
 
     @Test fun networkBytesAreCountedOnce() {
-        assertEquals("cell", NetworkCollector.countedAs(setOf("cell"), internet = true))
-        assertEquals("wifi", NetworkCollector.countedAs(setOf("wifi"), internet = true))
+        assertEquals("cell", NetworkCollector.countedAs("rmnet_data0", setOf("cell"), internet = true))
+        assertEquals("wifi", NetworkCollector.countedAs("wlan0", setOf("wifi"), internet = true))
         // The bytes of a VPN are also counted on the network below it.
-        assertNull(NetworkCollector.countedAs(setOf("cell", "vpn"), internet = true))
+        assertNull(NetworkCollector.countedAs("tun0", setOf("cell", "vpn"), internet = true))
+        // The tunnel of a mobile operator over Wi-Fi: Android calls it "cell".
+        assertNull(NetworkCollector.countedAs("ipsec0", setOf("cell"), internet = true))
         // The network for calls, or the own hotspot.
-        assertNull(NetworkCollector.countedAs(setOf("cell"), internet = false))
+        assertNull(NetworkCollector.countedAs("rmnet_data1", setOf("cell"), internet = false))
         // A transport without a name here.
-        assertNull(NetworkCollector.countedAs(emptySet(), internet = true))
+        assertNull(NetworkCollector.countedAs("dummy0", emptySet(), internet = true))
     }
 
     @Test fun interfaceBytesHoldBothIpVersions() {
@@ -202,12 +204,21 @@ class CollectorMappingTest {
         assertNull(bytes("rmnet_data0" to 500, "v4-rmnet_data0" to -1))
     }
 
-    @Test fun counterStartMovesOnlyWithTheClock() {
-        assertEquals(1_000_000L, NetworkCollector.counterStart(0, 1_000_000))
-        assertEquals(1_000_000L, NetworkCollector.counterStart(1_000_000, 1_000_900))
-        assertEquals(1_000_000L, NetworkCollector.counterStart(1_000_000, 900_000))
+    @Test fun counterStartMovesOnlyWithTheBootOrTheClock() {
+        fun start(held: Long, heldCount: Int, bootMs: Long, count: Int?) =
+            NetworkCollector.counterStart(held, heldCount, BootSnapshot(5_000, bootMs + 5_000, count))
+        // First reading of the app.
+        assertEquals(1_000_000L, start(0, -1, 1_000_000, 7))
+        // The same boot, also after a restart of the app: the clock moved a little.
+        assertEquals(1_000_000L, start(1_000_000, 7, 1_000_900, 7))
+        assertEquals(1_000_000L, start(1_000_000, 7, 900_000, 7))
+        // A new boot, also right after the last one.
+        assertEquals(1_060_000L, start(1_000_000, 7, 1_060_000, 8))
         // The clock was set after the first reading.
-        assertEquals(9_000_000L, NetworkCollector.counterStart(1_000_000, 9_000_000))
+        assertEquals(9_000_000L, start(1_000_000, 7, 9_000_000, 7))
+        // A phone without a boot count.
+        assertEquals(1_000_000L, start(1_000_000, -1, 1_000_900, null))
+        assertEquals(9_000_000L, start(1_000_000, -1, 9_000_000, null))
     }
 
     @Test fun mobileSignal() {
