@@ -26,7 +26,7 @@ class TickPlan {
      * The normal due times stay: else the battery would for ever be read, and sent, apart from the others.
      */
     fun plugChanged(now: Long) {
-        if (plugDue == null) plugDue = plugReadAt?.let { maxOf(now, it + PLUG_GAP_MS) } ?: now
+        plugDue = plugReadAt?.let { maxOf(now, it + PLUG_GAP_MS) } ?: now
     }
 
     /**
