@@ -640,8 +640,8 @@ When the charger is connected or taken off, the app reads the battery at once (w
 collector `battery` is on), and keeps the CPU awake until this is sent, for one minute at
 most. So the receiver knows about it also when the phone then falls asleep. With a loose
 cable, this happens about every 30 seconds at most, and one alarm (or the wake lock, without
-the permission) waits for the last change. Only when a change also starts or ends battery
-save mode, all collectors read at once, each time.
+the permission) waits for the last change. When a change also starts or ends battery save
+mode, all collectors read. This has a limit of about 30 seconds of its own.
 
 With any `wake_policy`, Android may also wake the phone for a moment about
 every 15 minutes, for the check that
@@ -667,7 +667,9 @@ or less. Then:
 
 It ends on the charger, or when Battery Saver is off and the battery is 5 points
 above the level (25 %). The app checks the level at each reading; it sees the
-charger and Battery Saver at once.
+charger and Battery Saver at once. After a start or an end, the next one waits until about
+30 seconds are over, so a loose cable does not turn the mode on and off all the time. A
+change of the config never waits.
 
 The receiver sees each change: all collectors read once at the start and once at
 the end, `device.agent.battery_save` is 1 while the mode is on, and a log record says
