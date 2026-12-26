@@ -1,0 +1,98 @@
+# Tests of docs/grafana/alerts-prometheus.yml. How to run them: docs/grafana.md, "Change them".
+# One value is one minute (`_` is no reading). Each check lists all alerts that fire at that time.
+rule_files: [../docs/grafana/alerts-prometheus.yml]
+evaluation_interval: 1m
+tests:
+  - name: no data
+    interval: 1m
+    input_series:
+      # On the charger, then silent for good.
+      - {series: 'device_agent_wake_ratio{device_id="silent"}', values: '1x120'}
+      # Off the charger after half an hour, then silent for good.
+      - {series: 'device_agent_wake_ratio{device_id="empty"}', values: '1x30 0x30'}
+      # Sleeps for 10 and for 20 hours.
+      - {series: 'device_agent_wake_ratio{device_id="sleeps"}', values: '1x30 0x30 _x600 0x5 _x1200 0x3000'}
+      # A restart, and a night without a network whose readings came later.
+      - {series: 'device_agent_wake_ratio{device_id="restarts"}', values: '1x100 _x20 1x5000'}
+      # An update of the app made a new series. The old one ends with 1, the new one sleeps.
+      - {series: 'device_agent_wake_ratio{device_id="updated",service_version="1"}', values: '1x60'}
+      - {series: 'device_agent_wake_ratio{device_id="updated",service_version="2"}', values: '_x61 0x10 _x1000 0x5000'}
+    promql_expr_test:
+      - {expr: &firing 'count by (alertname, device_id) (ALERTS{alertstate="firing"})', eval_time: 170m, exp_samples: []}
+      - expr: *firing
+        eval_time: 10h
+        exp_samples: [{labels: '{alertname="DeviceNoData", device_id="silent"}', value: 1}]
+      - expr: *firing
+        eval_time: 26h
+        exp_samples:
+          - {labels: '{alertname="DeviceNoData", device_id="silent"}', value: 1}
+          - {labels: '{alertname="DeviceNoDataForADay", device_id="empty"}', value: 1}
+      - {expr: *firing, eval_time: 78h, exp_samples: []}
+
+  - name: battery save mode, the timer wakes the phone every 15 minutes
+    interval: 15m
+    input_series:
+      - {series: 'device_agent_wake_ratio{device_id="saves"}', values: '1x100'}
+      - {series: 'device_battery_temperature_celsius{device_id="saves"}', values: '30x40 46x10 30x50'}
+    promql_expr_test:
+      - {expr: *firing, eval_time: 9h, exp_samples: []}
+      - expr: *firing
+        eval_time: 11h
+        exp_samples: [{labels: '{alertname="DeviceBatteryHot", device_id="saves"}', value: 1}]
+      - {expr: *firing, eval_time: 24h, exp_samples: []}
+
+  - name: battery, storage and dropped readings
+    interval: 1m
+    input_series:
+      # At 20 % battery save mode starts, and the phone sleeps.
+      - {series: 'hw_battery_charge_ratio{device_id="low"}', values: '0.3x59 0.2'}
+      - {series: 'device_battery_plug_ratio{device_id="low",battery_plug="none"}', values: '1x60'}
+      # Low, then on the charger.
+      - {series: 'hw_battery_charge_ratio{device_id="charges"}', values: '0.2x60 0.1x3000'}
+      - {series: 'device_battery_plug_ratio{device_id="charges",battery_plug="none"}', values: '1x60 0x3000'}
+      - {series: 'device_battery_plug_ratio{device_id="charges",battery_plug="ac"}', values: '0x60 1x3000'}
+      # Hot for 20 minutes, and hot in one reading only.
+      - {series: 'device_battery_temperature_celsius{device_id="hot"}', values: '30x99 46x20 30x3000'}
+      - {series: 'device_battery_temperature_celsius{device_id="warm"}', values: '44x99 46 44x3000'}
+      - {series: 'system_filesystem_usage_bytes{device_id="full",system_filesystem_state="used"}', values: '95x3000'}
+      - {series: 'system_filesystem_usage_bytes{device_id="full",system_filesystem_state="free"}', values: '5x3000'}
+      - {series: 'system_filesystem_limit_bytes{device_id="full"}', values: '100x3000'}
+      - {series: 'system_filesystem_usage_bytes{device_id="almost",system_filesystem_state="used"}', values: '89x3000'}
+      - {series: 'system_filesystem_limit_bytes{device_id="almost"}', values: '100x3000'}
+      # Dropped long ago. The number stays while the app runs, also over a day of silence, and is 0 after a restart.
+      - {series: 'device_agent_queue_dropped{device_id="drops"}', values: '0x100 3x1700 _x1600 3x100'}
+      - {series: 'device_agent_queue_dropped{device_id="restarts"}', values: '0x9 3x1700 _x5 0x3000'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 50m
+        exp_samples:
+          - {labels: '{alertname="DeviceBatteryLow", device_id="charges"}', value: 1}
+          - {labels: '{alertname="DeviceStorageFull", device_id="full"}', value: 1}
+          - {labels: '{alertname="DeviceDataDropped", device_id="restarts"}', value: 1}
+      - expr: *firing
+        eval_time: 100m
+        exp_samples:
+          - {labels: '{alertname="DeviceBatteryLow", device_id="low"}', value: 1}
+          - {labels: '{alertname="DeviceStorageFull", device_id="full"}', value: 1}
+          - {labels: '{alertname="DeviceDataDropped", device_id="restarts"}', value: 1}
+      - expr: *firing
+        eval_time: 110m
+        exp_samples:
+          - {labels: '{alertname="DeviceBatteryLow", device_id="low"}', value: 1}
+          - {labels: '{alertname="DeviceBatteryHot", device_id="hot"}', value: 1}
+          - {labels: '{alertname="DeviceStorageFull", device_id="full"}', value: 1}
+          - {labels: '{alertname="DeviceDataDropped", device_id="drops"}', value: 1}
+          - {labels: '{alertname="DeviceDataDropped", device_id="restarts"}', value: 1}
+      - expr: *firing
+        eval_time: 20h
+        exp_samples:
+          - {labels: '{alertname="DeviceBatteryLow", device_id="low"}', value: 1}
+          - {labels: '{alertname="DeviceStorageFull", device_id="full"}', value: 1}
+          - {labels: '{alertname="DeviceDataDropped", device_id="drops"}', value: 1}
+          - {labels: '{alertname="DeviceDataDropped", device_id="restarts"}', value: 1}
+      - expr: *firing
+        eval_time: 30h
+        exp_samples: [{labels: '{alertname="DeviceStorageFull", device_id="full"}', value: 1}]
+      - expr: *firing
+        eval_time: 58h
+        exp_samples: [{labels: '{alertname="DeviceStorageFull", device_id="full"}', value: 1}]

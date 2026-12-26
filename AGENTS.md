@@ -37,6 +37,7 @@ OTLP receiver. What it does for users is in `README.md`.
 - `app/src/test/`: unit tests (JVM); shell output fixtures in `resources/shell`.
 - `tools/testowner/`: a small test device owner for managed configurations.
 - `docs/`: metrics reference (`metrics.md`), test reports, release, spike.
+  `tools/grafana.py` writes the dashboards and alert rules in `docs/grafana/`.
 - `spike/`: the code of the first spike (see `docs/spike.md`).
 
 ## How to work

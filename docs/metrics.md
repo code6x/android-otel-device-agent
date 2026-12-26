@@ -414,6 +414,8 @@ phone that was in the mode when it sent its last reading, also when it is silent
 last_over_time({__name__="device.agent.battery_save"}[12h]) == 1
 ```
 
+Ready alert rules that look back like this: [grafana.md](grafana.md#use-the-alert-rules).
+
 ## Log records
 
 Sent to `exporter.logs_endpoint`. Without it, no log record is sent. All have

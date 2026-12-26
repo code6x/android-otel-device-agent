@@ -129,6 +129,9 @@ You can also open `http://HOST:8428/vmui` in a browser and type the same query.
 
 ### Grafana
 
+A ready dashboard and alert rules, for Prometheus and VictoriaMetrics:
+**[docs/grafana.md](docs/grafana.md)**.
+
 **With Grafana Alloy.** Tested with `grafana/alloy:v1.22.0`. This is a
 real-use config: Alloy gets the data from the phone and sends it on to
 Grafana Cloud. Set `OTLP_USERNAME` (your Grafana Cloud instance ID) and
