@@ -242,7 +242,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == PICK && resultCode == RESULT_OK) data?.data?.let { readUri(it)?.let(::importText) }
+        if (requestCode == PICK && resultCode == RESULT_OK) data?.data?.let { readUri(it)?.let(::askImport) }
     }
 
     private fun readUri(uri: Uri): String? = try {
@@ -256,7 +256,7 @@ class MainActivity : Activity() {
         null
     }
 
-    /** A config from another app (share sheet, QR scanner, file manager): ask before using it. */
+    /** A config from another app (share sheet, QR scanner, file manager). */
     private fun handleShare(i: Intent?) {
         if (i == null) return
         val text = when (i.action) {
@@ -266,6 +266,11 @@ class MainActivity : Activity() {
             else -> null
         } ?: return
         setIntent(Intent(this, MainActivity::class.java))
+        askImport(text)
+    }
+
+    /** Shows what the config sets, and asks before using it: it may come from somebody else. */
+    private fun askImport(text: String) {
         val values = try {
             ConfigLoader.preview(text)
         } catch (e: ConfigException) {

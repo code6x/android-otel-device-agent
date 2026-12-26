@@ -353,7 +353,7 @@ large), set `uA` or `mA`. The sign is never changed.
 
 **By file.** In the app: **Import config file**, then pick the JSON file. Or
 open a `.json` file from a file manager or share it to the app ("Open with" /
-share sheet). The app asks before it uses a config from another app.
+share sheet). The app shows the values it sets and asks before it uses them.
 
 **By QR code.** Put the JSON text in a QR code. Scan it with any QR scanner
 app, then share the text to this app. The app shows the values it sets and
