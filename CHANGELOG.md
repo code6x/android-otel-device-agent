@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/code6x/android-otel-device-agent/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### New
+
+* location, passive or active (off by default) ([#100](https://github.com/code6x/android-otel-device-agent/issues/100)) ([4815560](https://github.com/code6x/android-otel-device-agent/commit/48155606c317580b0ff7288484c6a8cd3722e6e5))
+
+
+### Fixed
+
+* a loose cable on a low battery no longer gives a full reading for each change ([#95](https://github.com/code6x/android-otel-device-agent/issues/95)) ([7dfd662](https://github.com/code6x/android-otel-device-agent/commit/7dfd662eae62f2bfebec458bf2762762ff74f7fd))
+* a send always ends, also when the receiver stops reading ([#97](https://github.com/code6x/android-otel-device-agent/issues/97)) ([e1d1af3](https://github.com/code6x/android-otel-device-agent/commit/e1d1af3f48a7f44caf154bdfee68e61763bfd5aa))
+
 ## [0.6.0](https://github.com/code6x/android-otel-device-agent/compare/v0.5.0...v0.6.0) (2026-12-26)
 
 
