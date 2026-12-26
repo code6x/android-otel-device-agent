@@ -3,9 +3,13 @@ package dev.code6x.otelagent.export
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.GZIPOutputStream
+import javax.net.ssl.SSLException
 
 /** Where and how to send. */
 data class Target(val url: String, val headers: Map<String, String>, val timeoutSeconds: Int, val gzip: Boolean = false)
@@ -13,6 +17,36 @@ data class Target(val url: String, val headers: Map<String, String>, val timeout
 fun interface Poster {
     /** Posts one OTLP/HTTP protobuf body; returns the HTTP status. Throws IOException on a network error. */
     fun post(target: Target, body: ByteArray): Int
+}
+
+/** Why a send failed. [key] is what the receiver sees. */
+enum class SendFailure(val key: String) {
+    NO_CONNECTION("no_connection"),
+    TIMEOUT("timeout"),
+    TLS("tls"),
+    HTTP_3XX("http_3xx"),
+    HTTP_4XX("http_4xx"),
+    HTTP_5XX("http_5xx"),
+    OTHER("other"),
+    ;
+
+    companion object {
+        fun of(e: IOException): SendFailure = when (e) {
+            is SocketTimeoutException -> TIMEOUT
+            is SSLException -> TLS
+            // Also "connection refused" and "no route" (SocketException).
+            is UnknownHostException, is SocketException -> NO_CONNECTION
+            else -> OTHER
+        }
+
+        /** [code]: an HTTP status that is not 2xx. */
+        fun of(code: Int): SendFailure = when (code) {
+            in 300..399 -> HTTP_3XX
+            in 400..499 -> HTTP_4XX
+            in 500..599 -> HTTP_5XX
+            else -> OTHER
+        }
+    }
 }
 
 data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error: String?) {
@@ -29,6 +63,7 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
 class QueueSender(
     private val queue: FileQueue,
     private val poster: Poster = HttpPoster,
+    private val onFailure: (SendFailure) -> Unit = {},
     /** The receiver answered, and a file left the queue: taken, or dropped as bad. */
     private val onFileDone: () -> Unit = {},
 ) {
@@ -64,7 +99,12 @@ class QueueSender(
                 poster.post(target, f.readBytes())
             } catch (e: IOException) {
                 error = "${e.javaClass.simpleName}: ${e.message}"
+                onFailure(SendFailure.of(e))
                 break
+            } catch (e: RuntimeException) {
+                // For example a header that Java does not take.
+                onFailure(SendFailure.OTHER)
+                throw e
             }
             when {
                 code in 200..299 -> {
@@ -79,10 +119,12 @@ class QueueSender(
                     queue.reject(f)
                     dropped++
                     error = "HTTP $code, file dropped"
+                    onFailure(SendFailure.of(code))
                     onFileDone()
                 }
                 else -> {
                     error = "HTTP $code"
+                    onFailure(SendFailure.of(code))
                     break
                 }
             }

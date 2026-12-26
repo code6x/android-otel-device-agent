@@ -3,17 +3,20 @@ package dev.code6x.otelagent
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.Poster
 import dev.code6x.otelagent.export.QueueSender
+import dev.code6x.otelagent.export.SendFailure
 import dev.code6x.otelagent.export.SendResult
 import dev.code6x.otelagent.export.Target
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
@@ -201,5 +204,28 @@ class QueueTest {
         QueueSender(q, Poster { _, b -> got = b; 200 }).drain(target)
         assertArrayEquals(body, got)
         assertNull(q.files().firstOrNull())
+    }
+
+    @Test fun everyFailureIsReported() {
+        val q = queue()
+        repeat(4) {
+            q.add(byteArrayOf(it.toByte()))
+            now += 1000
+        }
+        val codes = ArrayDeque(listOf(200, 400, 413, 503))
+        val failures = mutableListOf<SendFailure>()
+        val sender = QueueSender(q, Poster { _, _ -> codes.removeFirstOrNull() ?: throw SocketTimeoutException() }, { failures += it })
+        // Two files are dropped, then the send stops at the 503.
+        sender.drain(target)
+        assertEquals(listOf(SendFailure.HTTP_4XX, SendFailure.HTTP_4XX, SendFailure.HTTP_5XX), failures)
+        sender.drain(target)
+        assertEquals(SendFailure.TIMEOUT, failures.last())
+        // No endpoint is not a failure of a send.
+        sender.drain(null)
+        assertEquals(4, failures.size)
+
+        val broken = QueueSender(q, Poster { _, _ -> throw IllegalArgumentException("header") }, { failures += it })
+        assertTrue(runCatching { broken.drain(target) }.isFailure)
+        assertEquals(SendFailure.OTHER, failures.last())
     }
 }
