@@ -229,14 +229,15 @@ last_over_time({__name__="hw.battery.charge"}[30m])
 
 Use a window longer than the interval you set, and with `never` one of some hours: a
 phone that sleeps can be silent for that long. For a low battery, alert on the
-reading at the start of the mode:
+reading at the start of the mode (`0.2` is `battery_save.level`, here 20 %):
 
 ```promql
 last_over_time({__name__="hw.battery.charge"}[12h]) <= 0.2
 ```
 
-Battery Saver can start the mode at a higher level. This finds each phone that was
-in the mode when it sent its last reading, also when it is silent now:
+Battery Saver can start the mode at a higher level, and then there is no extra reading
+at `battery_save.level`. So if Battery Saver is used, alert on this too. It finds each
+phone that was in the mode when it sent its last reading, also when it is silent now:
 
 ```promql
 last_over_time({__name__="device.agent.battery_save"}[12h]) == 1

@@ -587,9 +587,9 @@ screen shows the mode too.
 **What it costs you:** fewer readings when the battery is low. With
 `battery_save.wake_policy` `never`, a reading that is due waits until the phone is
 awake for up to a minute, so a phone that sleeps can send nothing for hours, and the
-battery can run empty in that time. An alert for a low battery must work from the reading at the
-start of the mode ([queries](docs/metrics.md#queries-in-battery-save-mode)). If
-you need all readings down to an empty battery, set one of these:
+battery can run empty in that time. So an alert for a low battery needs other
+[queries](docs/metrics.md#queries-in-battery-save-mode). If you need all readings
+down to an empty battery, set one of these:
 
 - `battery_save.policy` to `never`: no battery save mode;
 - `battery_save.wake_policy` to `always`: a reading every 15 minutes, on time.
