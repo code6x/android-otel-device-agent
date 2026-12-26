@@ -6,6 +6,7 @@ import dev.code6x.otelagent.collect.BootCollector
 import dev.code6x.otelagent.collect.BootSnapshot
 import dev.code6x.otelagent.collect.DeviceCollector
 import dev.code6x.otelagent.collect.DeviceSnapshot
+import dev.code6x.otelagent.collect.InterfaceBytes
 import dev.code6x.otelagent.collect.Metrics
 import dev.code6x.otelagent.collect.NetworkCollector
 import dev.code6x.otelagent.collect.NetworkSnapshot
@@ -88,6 +89,17 @@ class CollectorMappingTest {
         assertEquals(setOf("unknown"), r.current("device.battery.health", "battery.health"))
     }
 
+    @Test fun chargeTimeLeft() {
+        val charging = "hw.battery.state" to "charging"
+        fun left(status: Int, ms: Long?) =
+            BatteryCollector.map(BatterySnapshot(50, 100, null, null, status, 1, 2, null, null, null, ms))
+        assertEquals(4500.0, left(2, 4_500_000).value("hw.battery.time_left", charging)!!, 0.0)
+        // No value: -1 from Android, 0 (can also mean "not known"), or an Android without the call.
+        for (ms in listOf(-1L, 0L, null)) assertTrue(left(2, ms).none { it.def == Metrics.BATTERY_TIME_LEFT })
+        // Not charging: discharging, on the charger but not charging, full.
+        for (status in 3..5) assertTrue(left(status, 4_500_000).none { it.def == Metrics.BATTERY_TIME_LEFT })
+    }
+
     @Test fun batteryPlugTypes() {
         assertEquals(setOf("usb"), BatteryCollector.plugs(2))
         assertEquals(setOf("wireless"), BatteryCollector.plugs(4))
@@ -142,6 +154,84 @@ class CollectorMappingTest {
         assertEquals(0.0, r.value("device.network.connected")!!, 0.0)
         assertEquals(emptySet<String>(), r.current("device.network.type", "network.connection.type"))
         assertNull(r.value("device.wifi.rssi"))
+    }
+
+    @Test fun networkBytes() {
+        val r = NetworkCollector.map(
+            NetworkSnapshot(
+                true, setOf("wifi"), true, null, null,
+                bootMs = 1_800_000_000_000,
+                interfaces = listOf(
+                    InterfaceBytes("rmnet_data0", "cell", 7_000, 800),
+                    InterfaceBytes("wlan0", "wifi", 50_000, null),
+                ),
+            ),
+        ).filter { it.def == Metrics.NETWORK_IO }
+        fun bytes(iface: String, type: String, direction: String) = r.value(
+            "system.network.io",
+            "network.interface.name" to iface, "network.connection.type" to type, "network.io.direction" to direction,
+        )
+        assertEquals(7_000.0, bytes("rmnet_data0", "cell", "receive")!!, 0.0)
+        assertEquals(800.0, bytes("rmnet_data0", "cell", "transmit")!!, 0.0)
+        assertEquals(50_000.0, bytes("wlan0", "wifi", "receive")!!, 0.0)
+        // No value: no point, not 0.
+        assertEquals(3, r.size)
+        // A counter since the boot.
+        assertTrue(r.all { it.startMs == 1_800_000_000_000 })
+    }
+
+    @Test fun networkBytesAreCountedOnce() {
+        assertEquals("cell", NetworkCollector.countedAs("rmnet_data0", setOf("cell"), internet = true))
+        assertEquals("wifi", NetworkCollector.countedAs("wlan0", setOf("wifi"), internet = true))
+        // The bytes of a VPN are also counted on the network below it.
+        assertNull(NetworkCollector.countedAs("tun0", setOf("cell", "vpn"), internet = true))
+        // The tunnel of a mobile operator over Wi-Fi: Android calls it "cell".
+        assertNull(NetworkCollector.countedAs("ipsec0", setOf("cell"), internet = true))
+        // The network for calls, or the own hotspot.
+        assertNull(NetworkCollector.countedAs("rmnet_data1", setOf("cell"), internet = false))
+        // A transport without a name here.
+        assertNull(NetworkCollector.countedAs("dummy0", emptySet(), internet = true))
+    }
+
+    @Test fun interfaceBytesHoldBothIpVersions() {
+        fun bytes(vararg counters: Pair<String, Long>) =
+            NetworkCollector.interfaceBytes("rmnet_data0") { counters.toMap()[it] ?: 0 }
+        assertEquals(500L, bytes("rmnet_data0" to 500))
+        // IPv4 on an IPv6-only network has its own interface.
+        assertEquals(800L, bytes("rmnet_data0" to 500, "v4-rmnet_data0" to 300))
+        // UNSUPPORTED: no value, also when only one part is missing (a lower sum looks like a reset).
+        assertNull(bytes("rmnet_data0" to -1))
+        assertNull(bytes("rmnet_data0" to 500, "v4-rmnet_data0" to -1))
+    }
+
+    @Test fun counterStartMovesOnlyWithTheBootOrTheClock() {
+        fun start(held: Long, heldCount: Int, bootMs: Long, count: Int?) =
+            NetworkCollector.counterStart(held, heldCount, BootSnapshot(5_000, bootMs + 5_000, count))
+        // First reading of the app.
+        assertEquals(1_000_000L, start(0, -1, 1_000_000, 7))
+        // The same boot, also after a restart of the app: the clock moved a little.
+        assertEquals(1_000_000L, start(1_000_000, 7, 1_000_900, 7))
+        assertEquals(1_000_000L, start(1_000_000, 7, 900_000, 7))
+        // A new boot, also right after the last one.
+        assertEquals(1_060_000L, start(1_000_000, 7, 1_060_000, 8))
+        // Only Android started again, not the phone: the bytes go on.
+        assertEquals(1_000_000L, start(1_000_000, 7, 1_000_900, 8))
+        // The clock was set after the first reading.
+        assertEquals(9_000_000L, start(1_000_000, 7, 9_000_000, 7))
+        // A phone without a boot count.
+        assertEquals(1_000_000L, start(1_000_000, -1, 1_000_900, null))
+        assertEquals(9_000_000L, start(1_000_000, -1, 9_000_000, null))
+    }
+
+    @Test fun mobileSignal() {
+        fun map(dbm: Map<String, Int>) =
+            NetworkCollector.map(NetworkSnapshot(true, setOf("cell"), false, null, null, mobileDbm = dbm))
+                .filter { it.def == Metrics.MOBILE_SIGNAL }
+        val r = map(mapOf("lte" to -97, "nr" to Int.MAX_VALUE))
+        assertEquals(-97.0, r.value("device.mobile.signal_strength", "network.connection.subtype" to "lte")!!, 0.0)
+        // CellInfo.UNAVAILABLE: no point.
+        assertEquals(1, r.size)
+        assertTrue(map(emptyMap()).isEmpty())
     }
 
     @Test fun device() {

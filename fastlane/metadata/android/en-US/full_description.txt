@@ -1,10 +1,10 @@
 An agent that reads the health of the device and sends it over OTLP/HTTP (OpenTelemetry) to any OTLP receiver: the OpenTelemetry Collector, VictoriaMetrics, Grafana Alloy or Grafana Cloud, and others.
 
 What it reads:
-* Battery: level, voltage, temperature, current, charge counter, cycle count, status, power source, health
+* Battery: level, voltage, temperature, current, charge counter, cycle count, charge time left, status, power source, health
 * Power: screen on, battery saver, idle (Doze) mode
 * Boot: uptime, boot count, boot time
-* Network: active network and its type, Wi-Fi signal and link speed
+* Network: active network and its type, Wi-Fi signal and link speed, mobile signal, bytes by network
 * Memory and storage
 * Thermal status and headroom
 * Optional, with Usage access: bytes per app on mobile data and Wi-Fi

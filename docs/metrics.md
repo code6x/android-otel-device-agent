@@ -7,7 +7,9 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 
 ## Basics
 
-- All metrics are **gauges** (OTLP type `gauge`, double values). Live readings
+- All metrics are **gauges** (OTLP type `gauge`, double values), but
+  `system.network.io` is a **counter**: a running total (OTLP type `sum`,
+  cumulative and monotonic). Live readings
   carry the wall-clock time of the reading. App network usage points carry
   the start time of their window.
 - Log records are OTLP log records with severity `INFO`. The record name is the
@@ -16,7 +18,7 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
   `exporter.logs_endpoint` is set.
 - Units follow UCUM, as OpenTelemetry does. `1` means "no unit".
 - Names follow the OpenTelemetry semantic conventions where they exist
-  (`hw.battery.*`, `system.memory.*`, `system.filesystem.*`, `system.uptime`),
+  (`hw.battery.*`, `system.memory.*`, `system.filesystem.*`, `system.network.io`, `system.uptime`),
   else `device.*`.
 - A state metric (status, plug, health, network type, Shizuku state) has one
   point per possible value: 1 for the current one, 0 for the others.
@@ -24,7 +26,8 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
 - "Min Android" is empty when the metric works on every supported version
   (the app needs Android 8.0, API 26, or newer).
 - The app does **not** collect the Wi-Fi name (SSID) or BSSID: Android needs the
-  location permission for them.
+  location permission for them. It does not send a cell id, a phone number or the
+  name of the mobile operator.
 
 Each collector can be turned on or off with `collectors.NAME.enabled` and has
 its own interval `collectors.NAME.interval` (default 60 s). In battery save mode
@@ -42,6 +45,7 @@ Default: on. Reads the sticky `Intent.ACTION_BATTERY_CHANGED` and `BatteryManage
 | `device.battery.current` | gauge | `A` | none | `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` via `getLongProperty` | | Battery current. The sign is kept as the phone gives it: positive is into the battery on most phones, but some phones (for example OnePlus) use the other sign. The unit of the raw value is chosen by `collectors.battery.current_unit`: see [Battery current unit](../README.md#battery-current-unit) |
 | `device.battery.charge_counter` | gauge | `A.h` | none | `BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER` via `getIntProperty` (µAh, divided by 1,000,000). Left out when 0 or less | | Remaining charge |
 | `device.battery.cycle_count` | gauge | `{cycle}` | none | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_CYCLE_COUNT` | 14 (API 34) | Charge cycles (only when the phone reports it) |
+| `hw.battery.time_left` | gauge | `s` | `hw.battery.state`: `charging` | `BatteryManager.computeChargeTimeRemaining()` (ms, divided by 1000). Only while the status is `charging`; 0 or less (no value) is left out | 9 (API 28) | Time left until the battery is full, as Android estimates it. When the phone's battery driver gives no estimate, Android has a value only after the level went up two times on the charger |
 | `device.battery.status` | gauge | `1` | `battery.status`: `charging`, `discharging`, `not_charging`, `full`, `unknown` | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_STATUS` | | 1 for the current status, 0 for the others |
 | `device.battery.plug` | gauge | `1` | `battery.plug`: `ac`, `usb`, `wireless`, `dock`, `none` | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_PLUGGED` (a bit mask) | | 1 for the current power source, 0 for the others. If the mask has more than one bit, more than one value is 1 |
 | `device.battery.health` | gauge | `1` | `battery.health`: `good`, `overheat`, `dead`, `over_voltage`, `failure`, `cold`, `unknown` | `Intent.ACTION_BATTERY_CHANGED` extra `EXTRA_HEALTH` | | 1 for the current health, 0 for the others |
@@ -69,7 +73,8 @@ Default: on. Reads the clock and the boot count. It also sends one log record pe
 
 ## Collector `network`
 
-Default: on. Reads `ConnectivityManager` and `WifiManager`.
+Default: on. Reads `ConnectivityManager`, `WifiManager`, `TelephonyManager` and
+`TrafficStats`. It needs no permission that Android asks the user for.
 
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
@@ -78,6 +83,45 @@ Default: on. Reads `ConnectivityManager` and `WifiManager`.
 | `device.wifi.connected` | gauge | `1` | none | The active network has `TRANSPORT_WIFI`, or `WifiInfo.getSupplicantState()` is `SupplicantState.COMPLETED` | | 1 when Wi-Fi is connected |
 | `device.wifi.rssi` | gauge | `dBm` | none | `WifiManager.getConnectionInfo().getRssi()`. Only when Wi-Fi is on and connected; -127 (no value) is left out | | Wi-Fi signal strength |
 | `device.wifi.link_speed` | gauge | `Mbit/s` | none | `WifiManager.getConnectionInfo().getLinkSpeed()`. Only when Wi-Fi is on and connected; 0 or less is left out | | Wi-Fi link speed |
+| `device.mobile.signal_strength` | gauge | `dBm` | `network.connection.subtype`: `gsm`, `cdma`, `umts`, `td_scdma`, `lte`, `nr` (5G) | `TelephonyManager.getSignalStrength()`, `CellSignalStrength.getDbm()` for each radio type that has a value | 10 (API 29) | Mobile signal strength: see [Mobile signal](#mobile-signal) |
+| `system.network.io` | counter | `By` | `network.interface.name`: the name in the system, for example `wlan0` or `rmnet_data0`; `network.connection.type`: `wifi`, `cell`, `wired`, `bluetooth`; `network.io.direction`: `receive`, `transmit` | `TrafficStats.getRxBytes(iface)` and `getTxBytes(iface)` for the interface of each connected network with internet (`ConnectivityManager`). A value that Android does not support is left out | 12 (API 31) | Bytes since the boot: see [Network bytes](#network-bytes) |
+
+### Mobile signal
+
+- With two SIMs it is the signal of the SIM that is set for mobile data. Without
+  a SIM or in airplane mode there is no point.
+- 5G that works together with 4G gives two points, `nr` and `lte`.
+- Do not compare the dBm of two radio types: each measures something else. By Android's
+  default limits `lte` is "great" from -98 and "poor" below -118; `gsm` is "great" from
+  -89 and "poor" below -103.
+- It is the last value Android has from the modem; a reading does not wake the modem.
+  With the screen off and the phone on battery, Android usually gets no new values. Then
+  the value can be hours old, also when the signal is lost since. For the signal at a
+  place, look at the readings with the screen on (`device.screen.on`) or on a charger.
+
+### Network bytes
+
+- The counter of an interface starts at the boot (the start time in the points). It
+  goes on when the network is off and on again, or when the app starts again. After a
+  reboot it starts at 0.
+- The sum over all interfaces is the internet traffic of the device, and no byte is in it
+  twice: the bytes of a VPN or of an operator's tunnel (`ipsec0`) are counted only on the
+  network below it. Traffic inside the device (loopback), calls over 4G or 5G and MMS on
+  a connection of their own are not counted. Traffic in the local network over Wi-Fi is. With
+  the hotspot on, its mobile data is counted; its Wi-Fi side is not, when the hotspot has
+  an interface of its own.
+- A network is seen when it is connected at a reading. After that its interface is
+  sent with every reading, also when the network is off, until the app process ends.
+- `TrafficStats.getMobileRxBytes()` and `getTotalRxBytes()` are not used: the mobile one
+  goes down and up again when mobile data goes off and on, and the total one has the bytes
+  of a VPN twice.
+
+For example, in VictoriaMetrics, the bytes of the last 24 hours, by mobile data and
+Wi-Fi (Prometheus by default names the metric `system_network_io_bytes_total`):
+
+```promql
+sum by (network\.connection\.type) (increase({__name__="system.network.io"}[1d]))
+```
 
 ## Collector `app_network`
 

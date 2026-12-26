@@ -1,10 +1,18 @@
 package dev.code6x.otelagent.collect
 
-/** One metric: name, unit (UCUM, as OpenTelemetry uses) and description. All are gauges. */
+/** One metric: name, unit (UCUM, as OpenTelemetry uses) and description. */
 data class MetricDef(val name: String, val unit: String, val description: String)
 
-/** One value read by a collector. */
-data class Reading(val def: MetricDef, val value: Double, val attributes: Map<String, String> = emptyMap())
+/**
+ * One value read by a collector: a gauge, or with [startMs] (Unix ms) a counter:
+ * a running total since that time (a cumulative, monotonic sum).
+ */
+data class Reading(
+    val def: MetricDef,
+    val value: Double,
+    val attributes: Map<String, String> = emptyMap(),
+    val startMs: Long? = null,
+)
 
 /** Every metric the app sends. docs/metrics.md lists them all. */
 object Metrics {
@@ -15,6 +23,7 @@ object Metrics {
     val BATTERY_CURRENT = MetricDef("device.battery.current", "A", "Battery current; positive is into the battery on most phones")
     val BATTERY_CHARGE_COUNTER = MetricDef("device.battery.charge_counter", "A.h", "Remaining battery charge")
     val BATTERY_CYCLES = MetricDef("device.battery.cycle_count", "{cycle}", "Battery charge cycles (Android 14+)")
+    val BATTERY_TIME_LEFT = MetricDef("hw.battery.time_left", "s", "Time left until the battery is full; only while it charges (Android 9+)")
     val BATTERY_STATUS = MetricDef("device.battery.status", "1", "1 for the current battery status, 0 for the others")
     val BATTERY_PLUG = MetricDef("device.battery.plug", "1", "1 for the current power source, 0 for the others")
     val BATTERY_HEALTH = MetricDef("device.battery.health", "1", "1 for the current battery health, 0 for the others")
@@ -35,6 +44,8 @@ object Metrics {
     val WIFI_CONNECTED = MetricDef("device.wifi.connected", "1", "1 when Wi-Fi is connected")
     val WIFI_RSSI = MetricDef("device.wifi.rssi", "dBm", "Wi-Fi signal strength")
     val WIFI_LINK_SPEED = MetricDef("device.wifi.link_speed", "Mbit/s", "Wi-Fi link speed")
+    val MOBILE_SIGNAL = MetricDef("device.mobile.signal_strength", "dBm", "Mobile signal strength by radio type, of the SIM set for mobile data (Android 10+)")
+    val NETWORK_IO = MetricDef("system.network.io", "By", "Bytes since boot by network interface; a counter (Android 12+)")
 
     val APP_NETWORK_IO = MetricDef("device.app.network.io", "By", "Bytes transferred by an app in a completed network usage window")
     val APP_NETWORK_ENABLED = MetricDef("device.agent.app_network.enabled", "1", "1 when app network usage is available; 0 without Usage access")
@@ -65,10 +76,11 @@ object Metrics {
 
     val ALL = listOf(
         BATTERY_CHARGE, BATTERY_VOLTAGE, BATTERY_TEMPERATURE, BATTERY_CURRENT, BATTERY_CHARGE_COUNTER,
-        BATTERY_CYCLES, BATTERY_STATUS, BATTERY_PLUG, BATTERY_HEALTH,
+        BATTERY_CYCLES, BATTERY_TIME_LEFT, BATTERY_STATUS, BATTERY_PLUG, BATTERY_HEALTH,
         SCREEN_ON, POWER_SAVE, IDLE,
         UPTIME, BOOT_COUNT, BOOT_TIME,
         NETWORK_CONNECTED, NETWORK_TYPE, WIFI_CONNECTED, WIFI_RSSI, WIFI_LINK_SPEED,
+        MOBILE_SIGNAL, NETWORK_IO,
         APP_NETWORK_IO, APP_NETWORK_ENABLED,
         MEMORY_LIMIT, MEMORY_USAGE, MEMORY_LOW, FS_LIMIT, FS_USAGE,
         THERMAL_STATUS, THERMAL_HEADROOM,

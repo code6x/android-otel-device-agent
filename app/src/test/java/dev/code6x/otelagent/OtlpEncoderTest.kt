@@ -5,9 +5,11 @@ import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.export.OtlpEncoder
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest
+import io.opentelemetry.proto.metrics.v1.AggregationTemporality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OtlpEncoderTest {
@@ -61,6 +63,24 @@ class OtlpEncoderTest {
         assertEquals(1_700_000_000_123_000_000, plug[0].timeUnixNano)
         assertEquals("ac", attrs(plug[0].attributesList)["battery.plug"])
         assertEquals(1.0, plug[0].asDouble, 0.0)
+    }
+
+    @Test fun aReadingWithAStartIsACumulativeSum() {
+        val readings = listOf(
+            Reading(Metrics.NETWORK_IO, 7000.0, mapOf("network.io.direction" to "receive"), startMs = 1_600_000_000_000),
+            Reading(Metrics.SCREEN_ON, 1.0),
+        )
+        val req = ExportMetricsServiceRequest.parseFrom(encoder.metrics(readings, 1_700_000_000_123))
+        val metrics = req.getResourceMetrics(0).getScopeMetrics(0).metricsList
+        assertEquals("system.network.io", metrics[0].name)
+        assertEquals("By", metrics[0].unit)
+        assertTrue(metrics[0].sum.isMonotonic)
+        assertEquals(AggregationTemporality.AGGREGATION_TEMPORALITY_CUMULATIVE, metrics[0].sum.aggregationTemporality)
+        val point = metrics[0].sum.getDataPoints(0)
+        assertEquals(1_600_000_000_000_000_000, point.startTimeUnixNano)
+        assertEquals(1_700_000_000_123_000_000, point.timeUnixNano)
+        assertEquals(7000.0, point.asDouble, 0.0)
+        assertTrue(metrics[1].hasGauge())
     }
 
     @Test fun bootLogRecord() {
