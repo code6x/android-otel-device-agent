@@ -22,6 +22,18 @@ enum class WakePolicy(val key: String) {
     }
 }
 
+/** When battery save mode is on: by itself (`auto`: Battery Saver or a low battery), never or always. */
+enum class SavePolicy(val key: String) {
+    AUTO("auto"),
+    NEVER("never"),
+    ALWAYS("always"),
+    ;
+
+    companion object {
+        fun parse(key: String): SavePolicy? = entries.firstOrNull { it.key == key }
+    }
+}
+
 /** How the body of a request is compressed. The names are the ones of OpenTelemetry. */
 enum class Compression(val key: String) {
     NONE("none"),
@@ -58,6 +70,15 @@ data class ExporterConfig(
 
 data class CollectorConfig(val enabled: Boolean, val intervalSeconds: Int)
 
+/** Battery save mode. While it is on, [intervalSeconds] is the shortest interval and [wakePolicy] is used. */
+data class BatterySaveConfig(
+    val policy: SavePolicy,
+    /** Percent; at or below it `auto` turns the mode on. 0: only Android's Battery Saver counts. */
+    val level: Int,
+    val intervalSeconds: Int,
+    val wakePolicy: WakePolicy,
+)
+
 data class BufferConfig(val maxBytes: Long, val maxAgeSeconds: Long)
 
 /** The OpAMP server. The client runs only when enabled and the endpoint is set. */
@@ -72,6 +93,7 @@ data class AgentConfig(
     val collectors: Map<String, CollectorConfig>,
     val buffer: BufferConfig,
     val wakePolicy: WakePolicy,
+    val batterySave: BatterySaveConfig,
     val batteryCurrentUnit: CurrentUnit = CurrentUnit.AUTO,
     /** `collectors > apps > packages`: the packages the apps collector looks for. */
     val appPackages: List<String> = emptyList(),
@@ -80,6 +102,17 @@ data class AgentConfig(
 ) {
     fun collector(name: String): CollectorConfig =
         collectors[name] ?: CollectorConfig(enabled = false, intervalSeconds = DEFAULT_INTERVAL)
+
+    /** What is in effect while battery save mode is on. */
+    fun inSaveMode(): AgentConfig = copy(
+        collectors = collectors.mapValues { (_, c) -> c.copy(intervalSeconds = maxOf(c.intervalSeconds, batterySave.intervalSeconds)) },
+        wakePolicy = batterySave.wakePolicy,
+    )
+
+    /** True when the timer may wake the CPU at some time, in save mode or outside it. */
+    val mayWake: Boolean
+        get() = wakePolicy != WakePolicy.NEVER ||
+            batterySave.policy != SavePolicy.NEVER && batterySave.wakePolicy != WakePolicy.NEVER
 
     companion object {
         const val DEFAULT_INTERVAL = 60

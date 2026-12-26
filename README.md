@@ -216,10 +216,11 @@ Android API it is read from, minimum Android version) is in the
 - `thermal_sensors` ¹ (off): temperature of each sensor
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
-dropped queue files, wake) with every reading. When a Shizuku collector is on, it also
+dropped queue files, wake, battery save mode) with every reading. When a Shizuku collector is on, it also
 sends the Shizuku state. On Android 11+, each start of the service also sends one log record
 for each time the app was stopped since the last one (`device.agent.exit`: why, needs
-`exporter.logs_endpoint`).
+`exporter.logs_endpoint`). Each start and end of the
+[battery save mode](#battery-save-mode) sends one too (`device.agent.battery_save`).
 
 ¹ A Shizuku collector: off by default, see [Shizuku collectors](#shizuku-collectors-optional).
 
@@ -278,6 +279,12 @@ default. Example (all keys):
     "max_age": 604800
   },
   "wake_policy": "when_charging",
+  "battery_save": {
+    "policy": "auto",
+    "level": 20,
+    "interval": 900,
+    "wake_policy": "never"
+  },
   "opamp": { "enabled": true, "endpoint": "wss://opamp.example.com/v1/opamp" }
 }
 ```
@@ -302,11 +309,15 @@ default. Example (all keys):
 | `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first. Allowed: 65536 to 1073741824 |
 | `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped. Allowed: 60 to 7776000 |
 | `wake_policy` | `when_charging` | `never`, `when_charging` or `always`; see below |
+| `battery_save.policy` | `auto` | [Battery save mode](#battery-save-mode). `auto`: on battery, when Android's Battery Saver is on or the battery is at or below `level`. `never`: off. `always`: on, also on the charger |
+| `battery_save.level` | `20` | Percent, 0–99. `0`: only Battery Saver counts |
+| `battery_save.interval` | `900` | Seconds, 10–86400. The shortest time between two readings of a collector in this mode. A collector with a longer interval keeps its own |
+| `battery_save.wake_policy` | `never` | Used in place of `wake_policy` in this mode. `always` keeps the readings on time, and costs more |
 | `opamp.enabled` | `true` | `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
 | `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
 
 A wrong value (a bad type, a number out of range, an unknown `wake_policy`,
-`compression` or `current_unit`, or an invalid `backfill_start` date)
+`battery_save.policy`, `compression` or `current_unit`, or an invalid `backfill_start` date)
 rejects the whole import, and the config in use stays as it was. An unknown
 key is ignored with a warning.
 
@@ -397,6 +408,10 @@ the admin changes them (no restart).
 | `exporter_endpoint` | text | `exporter.endpoint` |
 | `interval` | number | `collectors.NAME.interval` of every collector |
 | `wake_policy` | choice | `wake_policy` |
+| `battery_save_policy` | choice (`auto`, `never`, `always`) | `battery_save.policy` |
+| `battery_save_level` | number (1–99) | `battery_save.level`. For level 0, set it in `config_json` |
+| `battery_save_interval` | number | `battery_save.interval` |
+| `battery_save_wake_policy` | choice | `battery_save.wake_policy` |
 | `opamp_enabled` | choice (`true`, `false`) | `opamp.enabled` |
 | `opamp_endpoint` | text | `opamp.endpoint` |
 
@@ -483,7 +498,7 @@ gets them through [Shizuku](https://github.com/RikkaApps/Shizuku). They are
 |---|---|---|
 | `apps` | is each package in `collectors.apps.packages` running | `ps -A -o NAME` |
 | `boot_reason` | boot and last shutdown reason: a metric, and one log record per boot (`device.boot.reason`) | `getprop sys.boot.reason`, `getprop sys.boot.reason.last` |
-| `batterystats` | after a boot, or a gap with no reading (more than 3 intervals, and at least 5 min): one log record (`device.battery.history`) with the battery level at the start and end, min and max, and each change of the power source in that time | `dumpsys batterystats --history` |
+| `batterystats` | after a boot, or a gap with no reading (more than 3 of the intervals in use, and at least 5 min): one log record (`device.battery.history`) with the battery level at the start and end, min and max, and each change of the power source in that time | `dumpsys batterystats --history` |
 | `thermal_sensors` | temperature of each sensor | `dumpsys thermalservice` |
 
 Log records go to `exporter.logs_endpoint`; when it is empty, they are not sent.
@@ -545,6 +560,40 @@ On battery, Android's Doze mode allows such alarms only about once in 9
 minutes, unless the app is on the battery optimisation allow-list (setup
 checklist).
 
+When the battery is low, [battery save mode](#battery-save-mode) uses its own
+`battery_save.wake_policy` instead.
+
+## Battery save mode
+
+When the battery is low, the app reads and sends less. With the defaults this
+starts on battery, when Android's Battery Saver is on or the battery is at 20 %
+or less. Then:
+
+- a collector reads at most every 15 minutes (`battery_save.interval`), all at
+  the same moment, so there is one send for all of them;
+- the timer does not wake the CPU (`battery_save.wake_policy`), also when
+  `wake_policy` is `always`.
+
+It ends on the charger, or when Battery Saver is off and the battery is 5 points
+above the level (25 %). The app checks the level at each reading; it sees the
+charger and Battery Saver at once.
+
+The receiver sees each change: all collectors read once at the start and once at
+the end, `device.agent.battery_save` is 1 while the mode is on, and a log record says
+why it started or ended (needs `exporter.logs_endpoint`). For these two readings
+the app keeps the CPU awake until they are sent (at most one minute). The app
+screen shows the mode too.
+
+**What it costs you:** fewer readings when the battery is low. With
+`battery_save.wake_policy` `never`, the 15 minutes count only while the CPU is
+awake, so a phone that sleeps can send nothing for hours, and the battery can run
+empty in that time. An alert for a low battery must work from the reading at the
+start of the mode ([queries](docs/metrics.md#queries-in-battery-save-mode)). If
+you need all readings down to an empty battery, set one of these:
+
+- `battery_save.policy` to `never`: no battery save mode;
+- `battery_save.wake_policy` to `always`: a reading every 15 minutes, on time.
+
 ## Setup checklist
 
 The app screen shows this list with the current state, and buttons that open
@@ -553,8 +602,9 @@ the Android screen for each item where one exists.
 - **Notifications allowed** (Android 13+). The service shows a quiet notification.
 - **Battery optimisation off** for this app. Lets it run and send in the
   background, and start again after an update or after Android stopped it.
-- **Alarms & reminders** (exact alarms) allowed, when `wake_policy` is not
-  `never` (Android 12+; on Android 14+ the user must allow it).
+- **Alarms & reminders** (exact alarms) allowed, when `wake_policy` or
+  `battery_save.wake_policy` is not `never` (Android 12+; on Android 14+ the user
+  must allow it).
 - **OnePlus / OPPO** (OxygenOS, ColorOS): App info → Battery → **Allow
   background activity**. Without it the spike's app was frozen 2 minutes after
   start, even with a foreground service; the Doze allow-list did not help.

@@ -65,6 +65,12 @@ object ConfigLoader {
             "max_age": 604800
           },
           "wake_policy": "when_charging",
+          "battery_save": {
+            "policy": "auto",
+            "level": 20,
+            "interval": 900,
+            "wake_policy": "never"
+          },
           "opamp": {
             "enabled": true,
             "endpoint": ""
@@ -254,9 +260,10 @@ object ConfigLoader {
         if (protocol != "http/protobuf") throw ConfigException("exporter > protocol: only http/protobuf is supported")
         val compression = Compression.parse(str("exporter", "compression"))
             ?: throw ConfigException("exporter > compression: must be one of ${Compression.entries.joinToString { it.key }}")
-        val wakeKey = str("wake_policy")
-        val wake = WakePolicy.parse(wakeKey)
-            ?: throw ConfigException("wake_policy: must be one of ${WakePolicy.entries.joinToString { it.key }}")
+        fun wake(vararg p: String): WakePolicy = WakePolicy.parse(str(*p))
+            ?: throw ConfigException("${name(p.toList())}: must be one of ${WakePolicy.entries.joinToString { it.key }}")
+        val savePolicy = SavePolicy.parse(str("battery_save", "policy"))
+            ?: throw ConfigException("battery_save > policy: must be one of ${SavePolicy.entries.joinToString { it.key }}")
         val unit = CurrentUnit.parse(str("collectors", "battery", "current_unit"))
             ?: throw ConfigException("collectors > battery > current_unit: must be one of ${CurrentUnit.entries.joinToString { it.key }}")
         val appPackages = str("collectors", "apps", "packages").split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -302,7 +309,13 @@ object ConfigLoader {
                 maxBytes = long("buffer", "max_bytes", min = 64L * 1024, max = 1024L * 1024 * 1024),
                 maxAgeSeconds = long("buffer", "max_age", min = 60, max = 90L * 86400),
             ),
-            wakePolicy = wake,
+            wakePolicy = wake("wake_policy"),
+            batterySave = BatterySaveConfig(
+                policy = savePolicy,
+                level = long("battery_save", "level", min = 0, max = 99).toInt(),
+                intervalSeconds = long("battery_save", "interval", min = MIN_INTERVAL.toLong(), max = MAX_INTERVAL.toLong()).toInt(),
+                wakePolicy = wake("battery_save", "wake_policy"),
+            ),
             batteryCurrentUnit = unit,
             appPackages = appPackages,
             appNetworkBackfillStart = backfillStart,

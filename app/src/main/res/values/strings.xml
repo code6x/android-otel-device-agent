@@ -12,6 +12,12 @@
     <string name="r_interval">Interval (seconds)</string>
     <string name="r_interval_d">Reading interval of every collector, 10 to 86400. 0: not set.</string>
     <string name="r_wake_policy">Wake policy</string>
+    <string name="r_save_policy">Battery save mode</string>
+    <string name="r_save_level">Battery save mode: level (percent)</string>
+    <string name="r_save_level_d">Battery level that starts the mode, 1 to 99. 0: not set. To use level 0 (only Battery Saver counts), set battery_save.level in Config (JSON).</string>
+    <string name="r_save_interval">Battery save mode: interval (seconds)</string>
+    <string name="r_save_interval_d">Shortest reading interval in the mode, 10 to 86400. 0: not set.</string>
+    <string name="r_save_wake_policy">Battery save mode: wake policy</string>
     <string name="r_opamp_enabled">OpAMP</string>
     <string name="r_opamp_endpoint">OpAMP server</string>
     <string name="r_opamp_endpoint_d">ws://, wss:// (WebSocket) or http://, https:// (polling) URL of the OpAMP server.</string>
@@ -26,6 +32,18 @@
         <item></item>
         <item>never</item>
         <item>when_charging</item>
+        <item>always</item>
+    </string-array>
+    <string-array name="r_save_policy_names">
+        <item>@string/not_set</item>
+        <item>auto</item>
+        <item>never</item>
+        <item>always</item>
+    </string-array>
+    <string-array name="r_save_policy_values">
+        <item></item>
+        <item>auto</item>
+        <item>never</item>
         <item>always</item>
     </string-array>
     <string-array name="r_opamp_enabled_names">

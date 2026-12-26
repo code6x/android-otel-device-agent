@@ -70,13 +70,18 @@ object Layers {
     const val KEY_ENDPOINT = "exporter_endpoint"
     const val KEY_INTERVAL = "interval"
     const val KEY_WAKE_POLICY = "wake_policy"
+    const val KEY_SAVE_POLICY = "battery_save_policy"
+    const val KEY_SAVE_LEVEL = "battery_save_level"
+    const val KEY_SAVE_INTERVAL = "battery_save_interval"
+    const val KEY_SAVE_WAKE_POLICY = "battery_save_wake_policy"
     const val KEY_OPAMP_ENABLED = "opamp_enabled"
     const val KEY_OPAMP_ENDPOINT = "opamp_endpoint"
 
     /**
      * Turns managed configurations (the app restrictions, as a key-value map) into one config
      * document. `config_json` is a whole document; the other keys set one value on top of it.
-     * Empty text and 0 mean "not set" (some admin tools send every key). Null: nothing set.
+     * Empty text and 0 mean "not set" (some admin tools send every key), so a battery save level
+     * of 0 can come only from `config_json`. Null: nothing set.
      */
     fun managedToJson(r: Map<String, Any?>): String? {
         val doc = when (val j = r[KEY_CONFIG_JSON]) {
@@ -90,13 +95,18 @@ object Layers {
         fun obj(parent: JSONObject, key: String): JSONObject =
             parent.optJSONObject(key) ?: JSONObject().also { parent.put(key, it) }
         fun text(key: String): String? = (r[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        fun number(key: String): Int? = (r[key] as? Int)?.takeIf { it != 0 }
 
         text(KEY_ENDPOINT)?.let { obj(doc, "exporter").put("endpoint", it) }
-        (r[KEY_INTERVAL] as? Int)?.takeIf { it != 0 }?.let { n ->
+        number(KEY_INTERVAL)?.let { n ->
             val cs = obj(doc, "collectors")
             AgentConfig.COLLECTORS.forEach { obj(cs, it).put("interval", n) }
         }
         text(KEY_WAKE_POLICY)?.let { doc.put("wake_policy", it) }
+        text(KEY_SAVE_POLICY)?.let { obj(doc, "battery_save").put("policy", it) }
+        number(KEY_SAVE_LEVEL)?.let { obj(doc, "battery_save").put("level", it) }
+        number(KEY_SAVE_INTERVAL)?.let { obj(doc, "battery_save").put("interval", it) }
+        text(KEY_SAVE_WAKE_POLICY)?.let { obj(doc, "battery_save").put("wake_policy", it) }
         text(KEY_OPAMP_ENABLED)?.let {
             val on = it.toBooleanStrictOrNull() ?: throw ConfigException("$KEY_OPAMP_ENABLED: must be true or false")
             obj(doc, "opamp").put("enabled", on)

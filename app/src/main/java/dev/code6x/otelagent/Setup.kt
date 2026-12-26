@@ -10,14 +10,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import dev.code6x.otelagent.config.WakePolicy
 
 /** One line of the setup checklist. [done] is null when the app cannot read the setting. */
 data class SetupItem(val title: String, val help: String, val done: Boolean?, val open: Intent?)
 
 /** The setup checklist: the phone settings that keep the service alive and on time. */
 object Setup {
-    fun items(context: Context, wakePolicy: WakePolicy): List<SetupItem> {
+    /** [mayWake]: [dev.code6x.otelagent.config.AgentConfig.mayWake]. */
+    fun items(context: Context, mayWake: Boolean): List<SetupItem> {
         val pkg = context.packageName
         val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
         val out = mutableListOf<SetupItem>()
@@ -37,7 +37,7 @@ object Setup {
             @Suppress("BatteryLife")
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")),
         )
-        if (Build.VERSION.SDK_INT >= 31 && wakePolicy != WakePolicy.NEVER) {
+        if (Build.VERSION.SDK_INT >= 31 && mayWake) {
             val am = context.getSystemService(AlarmManager::class.java)
             out += SetupItem(
                 "Alarms & reminders allowed",

@@ -25,6 +25,7 @@ object AgentState {
     @Volatile var lastLogExportResult = ""
         set(value) { field = Endpoints.safeText(value) }
     @Volatile var timerMode = ""
+    @Volatile var batterySave = "off"
     @Volatile var queueBytes = 0L
     @Volatile var queueFiles = 0
     @Volatile var opampStatus = "off"

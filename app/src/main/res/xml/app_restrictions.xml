@@ -24,6 +24,28 @@
         android:entries="@array/r_wake_policy_names"
         android:entryValues="@array/r_wake_policy_values" />
     <restriction
+        android:key="battery_save_policy"
+        android:restrictionType="choice"
+        android:title="@string/r_save_policy"
+        android:entries="@array/r_save_policy_names"
+        android:entryValues="@array/r_save_policy_values" />
+    <restriction
+        android:key="battery_save_level"
+        android:restrictionType="integer"
+        android:title="@string/r_save_level"
+        android:description="@string/r_save_level_d" />
+    <restriction
+        android:key="battery_save_interval"
+        android:restrictionType="integer"
+        android:title="@string/r_save_interval"
+        android:description="@string/r_save_interval_d" />
+    <restriction
+        android:key="battery_save_wake_policy"
+        android:restrictionType="choice"
+        android:title="@string/r_save_wake_policy"
+        android:entries="@array/r_wake_policy_names"
+        android:entryValues="@array/r_wake_policy_values" />
+    <restriction
         android:key="opamp_enabled"
         android:restrictionType="choice"
         android:title="@string/r_opamp_enabled"

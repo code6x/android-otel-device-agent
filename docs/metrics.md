@@ -27,7 +27,8 @@ made in `collect/*.kt` and `AgentService.kt`. For the config, see the
   location permission for them.
 
 Each collector can be turned on or off with `collectors.NAME.enabled` and has
-its own interval `collectors.NAME.interval` (default 60 s).
+its own interval `collectors.NAME.interval` (default 60 s). In battery save mode
+the intervals are longer: see [Queries in battery save mode](#queries-in-battery-save-mode).
 
 ## Collector `battery`
 
@@ -210,7 +211,36 @@ collector is due).
 | `device.agent.start_time` | gauge | `s` | none | Start time of the app process (the app's own clock) | | Start time of the app process, Unix seconds. A new value means a new process |
 | `device.agent.queue.size` | gauge | `By` | none | Size of the disk queue for metrics (the app's own queue) | | Bytes waiting in the metrics queue (log records are not counted) |
 | `device.agent.queue.dropped` | gauge | `{file}` | none | Counter of the app's two disk queues (metrics and logs) | | Queue files dropped since the service started, both queues together: by the size cap, by max age, or because the receiver refused them (HTTP 400, 413 or 422) |
-| `device.agent.wake` | gauge | `1` | none | `wake_policy` from the config, and `BatteryManager.EXTRA_PLUGGED` for `when_charging` | | 1 when the timer wakes the CPU for readings |
+| `device.agent.wake` | gauge | `1` | none | `wake_policy` from the config (in battery save mode `battery_save.wake_policy`), and `BatteryManager.EXTRA_PLUGGED` for `when_charging` | | 1 when the timer wakes the CPU for readings |
+| `device.agent.battery_save` | gauge | `1` | none | `battery_save` from the config, `PowerManager.isPowerSaveMode`, and the `Intent.ACTION_BATTERY_CHANGED` extras `EXTRA_LEVEL`, `EXTRA_SCALE`, `EXTRA_PRESENT` and `EXTRA_PLUGGED` | | 1 when the [battery save mode](../README.md#battery-save-mode) of the app is on, so the readings come less often. The first reading after a change has the new value already. `device.power.save_mode` is something else: Android's own Battery Saver |
+
+### Queries in battery save mode
+
+While `device.agent.battery_save` is 1, the readings come every 15 minutes
+(`battery_save.interval`), and with `battery_save.wake_policy` `never` much later when
+the phone sleeps. Prometheus looks back only 5 minutes by default, so a plain query
+finds nothing between two readings, and an alert on it goes away. Look back over
+the longer gap (the names are as the app sends them; Prometheus by default changes the
+dots to underscores and adds the unit):
+
+```promql
+last_over_time({__name__="hw.battery.charge"}[30m])
+```
+
+Use a window longer than the interval you set, and with `never` one of some hours: a
+phone that sleeps can be silent for that long. For a low battery, alert on the
+reading at the start of the mode:
+
+```promql
+last_over_time({__name__="hw.battery.charge"}[12h]) <= 0.2
+```
+
+Battery Saver can start the mode at a higher level. This finds each phone that was
+in the mode when it sent its last reading, also when it is silent now:
+
+```promql
+last_over_time({__name__="device.agent.battery_save"}[12h]) == 1
+```
 
 ## Log records
 
@@ -222,7 +252,8 @@ severity `INFO`.
 | `device.boot` | `boot` | `device.boot.time`: Unix seconds of the boot (as text); `device.boot.count`: boot count (as text; left out when the phone has none) | `device boot` | Same as the `boot` metrics: `Settings.Global.BOOT_COUNT`, clocks | Once per boot, when the app first sees a new boot. Time of the record: the boot time |
 | `device.boot.reason` | `boot_reason` | `device.boot.reason`: reason of this boot; `device.shutdown.reason`: reason of the last shutdown | `boot reason: <reason>; last shutdown reason: <reason>` | `getprop sys.boot.reason`, `getprop sys.boot.reason.last` | Once per boot. Time of the record: the boot time |
 | `device.agent.exit` | none (always on) | `device.agent.exit.reason`: `exit_self`, `signaled`, `low_memory`, `crash`, `crash_native`, `anr`, `initialization_failure`, `permission_change`, `excessive_resource_usage`, `user_requested`, `user_stopped`, `dependency_died`, `freezer`, `package_state_change`, `package_updated`, `other`, `unknown` (also a reason this version does not know); `device.agent.exit.importance` (of the process when it ended): `foreground`, `foreground_service`, `visible`, `perceptible`, `service`, `top_sleeping`, `cant_save_state`, `cached`, `empty`, `gone`, `unknown`; `device.agent.exit.status`: exit code or signal number (as text) | `app stopped: <reason>` | `ActivityManager.getHistoricalProcessExitReasons()`, Android 11+ (API 30). Its free-text description and traces are not read | At the service start, one for each end of an app process since the last one sent; the first time, all that Android still has (it keeps the last 16 or so). Without `exporter.logs_endpoint` they are skipped, not kept for later. Time of the record: the time of the exit. The resource attributes are those of the app that sends it, not of the one that stopped |
-| `device.battery.history` | `batterystats` | `device.agent.gap.start`, `device.agent.gap.end`: UTC time as `yyyy-MM-ddTHH:mm:ssZ`. When there is a history, also: `device.battery.level.start`, `device.battery.level.end`, `device.battery.level.min`, `device.battery.level.max` (percent, as text); `device.battery.plug.changes`: each power source change with its time (empty when none) | With history: `battery from <start> to <end>: level <a>% to <b>% (min <c>%, max <d>%); power source changes: <list or none>`. Without: `no battery history for <start> to <end> (the history was reset or is empty)` | Shell command `dumpsys batterystats --history` | After a boot, or after a gap with no reading (more than 3 intervals and at least 5 min). A gap seen while Shizuku is not ready is kept and sent later. If the dump fails 3 times, the gap is dropped. Time of the record: the time of the reading |
+| `device.agent.battery_save` | none (always on) | `device.agent.battery_save.state`: `on`, `off`; `device.agent.battery_save.reason`: `battery_saver`, `level`, `charger`, `config`; `device.battery.level`: percent (as text; left out when not known) | `battery save mode <on or off>: <reason> (battery <level>%)`, or `(battery level not known)` | Same as the metric `device.agent.battery_save` | At each start and end of battery save mode. At a start the reason says why it is on: `battery_saver`, `level`, or `config` (`battery_save.policy` is `always`). At an end it says what ended it: `charger`, `config` (a change of the config), `battery_saver` (Battery Saver went off) or `level` (the battery is 5 points above the level). When it started or ended while the app did not run, the record comes at the next start of the service. Time of the record: when the app saw the change, the time of the reading that comes with it |
+| `device.battery.history` | `batterystats` | `device.agent.gap.start`, `device.agent.gap.end`: UTC time as `yyyy-MM-ddTHH:mm:ssZ`. When there is a history, also: `device.battery.level.start`, `device.battery.level.end`, `device.battery.level.min`, `device.battery.level.max` (percent, as text); `device.battery.plug.changes`: each power source change with its time (empty when none) | With history: `battery from <start> to <end>: level <a>% to <b>% (min <c>%, max <d>%); power source changes: <list or none>`. Without: `no battery history for <start> to <end> (the history was reset or is empty)` | Shell command `dumpsys batterystats --history` | After a boot, or after a gap with no reading (more than 3 of the intervals in use, also those of battery save mode, and at least 5 min). A gap seen while Shizuku is not ready is kept and sent later. If the dump fails 3 times, the gap is dropped. Time of the record: the time of the reading |
 
 ## Resource attributes
 
