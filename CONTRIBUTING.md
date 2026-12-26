@@ -37,6 +37,9 @@ configurations and OpAMP on an emulator.
 ## Pull requests
 
 - One change per pull request. Small is better.
+- The title starts with a type: `feat: ...` for something new, `fix: ...` for a
+  repair, or `docs`, `ci`, `test`, `build`, `refactor`, `perf`, `chore`. It
+  becomes a line in the release notes, so write it for users of the app.
 - Add or change unit tests for the code you change.
 - A new metric: add it to [`docs/metrics.md`](docs/metrics.md) with its unit,
   type, attributes, collector and source.

@@ -48,7 +48,12 @@ OTLP receiver. What it does for users is in `README.md`.
 - Add or change unit tests for the code you change. Test on an emulator first.
 - A new metric goes into `docs/metrics.md` (unit, type, attributes, collector,
   source). A new config key goes into the config table in `README.md`.
-- Releases: `docs/release.md`. The signing key is never in git.
+- The title of a pull request starts with a type (`feat:`, `fix:`, `docs:`,
+  `ci:` and so on; `!` for a breaking change). It makes the next version and,
+  for `feat` and `fix`, a line in the release notes: write it for users.
+- Releases: `docs/release.md`. The signing key is never in git. Never edit the
+  version or `CHANGELOG.md` by hand, and never merge the release pull request
+  without the owner's OK.
 - Never log or show a token, a header value or a full endpoint with
   credentials.
 - Plain, simple English in docs, messages and commits.
