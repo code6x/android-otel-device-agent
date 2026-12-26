@@ -633,12 +633,14 @@ request that took less than 10 seconds. So a receiver that answers slower than t
 readings come does not keep the CPU awake all the time. Without the
 "Alarms & reminders" permission (Android 12+ may not grant it), it holds a
 partial wake lock between readings instead. When it does not wake the CPU,
-the app sets no alarm and holds no wake lock.
+the app sets no alarm and holds no wake lock, with one exception:
 
-With any `wake_policy`, the app reads the battery at once when the charger is connected or
-taken off, and keeps the CPU awake until this is sent, for one minute at most. So
-the receiver knows about it also when the phone then falls asleep. With a loose cable, this
-happens at most about every 30 seconds.
+When the charger is connected or taken off, the app reads the battery at once (when the
+collector `battery` is on), and keeps the CPU awake until this is sent, for one minute at
+most. So the receiver knows about it also when the phone then falls asleep. With a loose
+cable, this happens about every 30 seconds at most, and one alarm waits for the last change.
+Only when a change also starts or ends [battery save mode](#battery-save-mode), all
+collectors read at once, each time.
 
 With any `wake_policy`, Android may also wake the phone for a moment about
 every 15 minutes, for the check that

@@ -64,9 +64,9 @@ import java.util.concurrent.TimeUnit
  * - waking: an exact alarm (setExactAndAllowWhileIdle) and a short wake lock for each tick;
  *   without the exact-alarm permission, a partial wake lock held between ticks instead.
  * - not waking: a Handler timer; it stops while the CPU sleeps, so readings may come late.
- *   No alarm and no wake lock then.
+ *   No alarm and no wake lock then, but for the reading after a plug or unplug.
  * In battery save mode ([BatterySave]) other values are in use: see [effective]. The readings at its
- * start and end take the short wake lock in any case, and so does the one after a plug or unplug.
+ * start and end take the short wake lock in any case.
  */
 class AgentService : Service() {
     private lateinit var thread: HandlerThread
@@ -375,6 +375,8 @@ class AgentService : Service() {
         val wall = System.currentTimeMillis()
         val phone = BatteryCollector.power(this)
         checkSave(phone, wall)
+        // Again here: another tick may have released it, or a timer started this one.
+        if (plan.plugWaits) lockForSend()
         val wake = effective.wakePolicy.wakes(phone.charging)
         val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
         // Not in a tick after onDestroy: nothing would close the root shell then.

@@ -6,11 +6,11 @@ package dev.code6x.otelagent
  */
 class TickPlan {
     private val nextDue = HashMap<String, Long>()
+    private var plugDue: Long? = null
     private var plugReadAt: Long? = null
 
-    /** True while the reading of [plugChanged] waits: the CPU must be awake for it. */
-    var plugWaits = false
-        private set
+    /** True until the reading of [plugChanged] is made: the CPU must be awake for it and its send. */
+    val plugWaits get() = plugDue != null
 
     /** Forget all due times: every enabled collector reads on the next tick. */
     fun reset() = nextDue.clear()
@@ -23,13 +23,10 @@ class TickPlan {
     /**
      * The charger was connected or taken off: the battery is due at [now], or [PLUG_GAP_MS] after the
      * last such reading. So a loose cable gives few readings, and the last state is always read.
+     * The normal due times stay: else the battery would for ever be read, and sent, apart from the others.
      */
     fun plugChanged(now: Long) {
-        val due = nextDue[BATTERY] ?: return // It is off, or due at the next tick anyway.
-        if (plugWaits) return
-        val at = plugReadAt?.let { maxOf(now, it + PLUG_GAP_MS) } ?: now
-        nextDue[BATTERY] = minOf(due, at)
-        plugWaits = true
+        if (plugDue == null) plugDue = plugReadAt?.let { maxOf(now, it + PLUG_GAP_MS) } ?: now
     }
 
     /**
@@ -40,14 +37,17 @@ class TickPlan {
         nextDue.keys.retainAll(intervals.keys)
         val due = intervals.keys.filter { k -> nextDue[k].let { it == null || now >= it - SLACK_MS } }
         due.forEach { nextDue[it] = now + intervals.getValue(it) * 1000L }
-        if (plugWaits && BATTERY in due) plugReadAt = now
-        if (BATTERY in due || BATTERY !in intervals) plugWaits = false
-        return due
+        if (BATTERY !in intervals) plugDue = null
+        val plug = plugDue ?: return due
+        if (BATTERY !in due && now < plug - SLACK_MS) return due
+        plugDue = null
+        plugReadAt = now
+        return if (BATTERY in due) due else due + BATTERY
     }
 
     /** Milliseconds to the next tick, or null when no collector is enabled. */
     fun nextDelay(now: Long, intervals: Map<String, Int>): Long? {
-        val times = intervals.keys.map { nextDue[it] ?: now }
+        val times = intervals.keys.map { nextDue[it] ?: now } + listOfNotNull(plugDue.takeIf { BATTERY in intervals })
         return times.minOrNull()?.let { maxOf(0L, it - now) }
     }
 

@@ -59,7 +59,18 @@ class TickPlanTest {
         assertEquals(0L, p.nextDelay(100_000, hourly))
         assertEquals(listOf("battery"), p.due(100_000, hourly))
         assertFalse(p.plugWaits)
-        assertEquals(3_500_000L, p.nextDelay(100_000, hourly)) // "device" keeps its time
+        assertEquals(3_500_000L, p.nextDelay(100_000, hourly))
+        assertEquals(listOf("battery", "device"), p.due(3_600_000, hourly)) // still together: one send
+    }
+
+    @Test fun aPlugChangeWithAResetInTheSameTickKeepsAllTogether() {
+        val p = TickPlan()
+        p.due(0, hourly)
+        p.plugChanged(100_000)
+        p.reset() // battery save mode started
+        assertEquals(listOf("battery", "device"), p.due(100_000, hourly))
+        assertFalse(p.plugWaits)
+        assertEquals(listOf("battery", "device"), p.due(3_700_000, hourly))
     }
 
     @Test fun aLooseCableGivesFewReadingsAndTheLastStateIsRead() {
@@ -80,9 +91,9 @@ class TickPlanTest {
         p.due(0, iv)
         p.plugChanged(1000)
         p.due(1000, iv)
-        p.plugChanged(2000) // could be read at 31 000, but is due at 11 000
-        assertEquals(9000L, p.nextDelay(2000, iv))
-        assertEquals(listOf("battery"), p.due(11_000, iv))
+        p.plugChanged(2000) // could be read at 31 000, but is due at 10 000
+        assertEquals(8000L, p.nextDelay(2000, iv))
+        assertEquals(listOf("battery"), p.due(10_000, iv))
         assertFalse(p.plugWaits)
     }
 
@@ -91,8 +102,9 @@ class TickPlanTest {
         val iv = mapOf("device" to 60)
         p.due(0, iv)
         p.plugChanged(1000)
-        assertFalse(p.plugWaits)
+        assertEquals(59_000L, p.nextDelay(1000, iv))
         assertEquals(emptyList<String>(), p.due(1000, iv))
+        assertFalse(p.plugWaits)
     }
 
     @Test fun nothingWaitsWhenTheBatteryCollectorGoesOff() {

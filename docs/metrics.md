@@ -36,8 +36,8 @@ the intervals are longer: see [Queries in battery save mode](#queries-in-battery
 ## Collector `battery`
 
 Default: on. Reads the sticky `Intent.ACTION_BATTERY_CHANGED` and `BatteryManager`. It also
-reads at once when the charger is connected or taken off, but not more often than about every
-30 seconds.
+reads at once when the charger is connected or taken off: about every 30 seconds at most, but
+each time when this also starts or ends the battery save mode.
 
 | Name | Type | Unit | Attributes | Source | Min Android | What |
 |---|---|---|---|---|---|---|
