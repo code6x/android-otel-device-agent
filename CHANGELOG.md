@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/code6x/android-otel-device-agent/compare/v0.5.0...v0.6.0) (2026-12-26)
+
+
+### New
+
+* a reading at once when the charger is connected or taken off ([#85](https://github.com/code6x/android-otel-device-agent/issues/85)) ([f15c642](https://github.com/code6x/android-otel-device-agent/commit/f15c6422b731ca41e04ee8d9d8b4b5f86e6d4e8d))
+* readings that wait go out together in one request ([#80](https://github.com/code6x/android-otel-device-agent/issues/80)) ([de8f840](https://github.com/code6x/android-otel-device-agent/commit/de8f8400320538e015c6b5a3eeb525c23215ede6))
+
 ## [0.5.0](https://github.com/code6x/android-otel-device-agent/compare/v0.4.1...v0.5.0) (2026-12-26)
 
 
