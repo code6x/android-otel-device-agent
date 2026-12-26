@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/code6x/android-otel-device-agent/compare/v0.4.1...v0.5.0) (2026-12-26)
+
+
+### New
+
+* battery charge that chosen apps used ([#75](https://github.com/code6x/android-otel-device-agent/issues/75)) ([fad484b](https://github.com/code6x/android-otel-device-agent/commit/fad484bd6ebadbaf96fc4194d17e8a4c6890f17a))
+* count how often and why chosen apps end, for example crashes ([#73](https://github.com/code6x/android-otel-device-agent/issues/73)) ([ba4206f](https://github.com/code6x/android-otel-device-agent/commit/ba4206fbdaf31293d7d61337fcfe7ffe3416d18d))
+* CPU time and memory of chosen apps ([#74](https://github.com/code6x/android-otel-device-agent/issues/74)) ([d977442](https://github.com/code6x/android-otel-device-agent/commit/d977442befc312ff0768c0ced7297a16108f08ef))
+* failed readings and failed sends of the app as metrics ([#78](https://github.com/code6x/android-otel-device-agent/issues/78)) ([569acfb](https://github.com/code6x/android-otel-device-agent/commit/569acfb9eac05bcda3aca58e0d17055958fc7f21))
+* storage wear, all temperature zones and charger details, with root ([#77](https://github.com/code6x/android-otel-device-agent/issues/77)) ([ecb3098](https://github.com/code6x/android-otel-device-agent/commit/ecb30983d7479f416ba142d1a8eca90982df998e))
+
+
+### Fixed
+
+* a slow receiver no longer keeps the phone awake all the time ([#70](https://github.com/code6x/android-otel-device-agent/issues/70)) ([b31dd82](https://github.com/code6x/android-otel-device-agent/commit/b31dd82d1f79bedd2ac533450109d240ec439504))
+* the OpAMP server gets the config status also after a time without network ([#71](https://github.com/code6x/android-otel-device-agent/issues/71)) ([3469a78](https://github.com/code6x/android-otel-device-agent/commit/3469a7844f09af82f6b5acc394e282b94d1cc8a3))
+
 ## [0.4.1](https://github.com/code6x/android-otel-device-agent/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 
