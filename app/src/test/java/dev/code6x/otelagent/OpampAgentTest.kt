@@ -105,6 +105,11 @@ class OpampAgentTest {
             reload()
         }
 
+        /** A message to the server, with no change of the config. */
+        fun nextMessage() {
+            tick.execute { agent.updateHealth() }
+        }
+
         /**
          * Since the last call the app sent these statuses, and then it stopped sending messages. A
          * loop never stops; the next poll comes only after 30 s.
@@ -179,6 +184,24 @@ class OpampAgentTest {
         expect("UNSET", refused)
         changeLocalFile(exporter = false)
         expect("UNSET", refused)
+    }
+
+    /** A status goes to the server in a message of its own, so an answer came after each of these texts. */
+    @Test fun theScreenKeepsTheTextAboutTheLastConfig() = withBothServers {
+        localFile(exporter = false)
+        start()
+        expect("UNSET", noExporter)
+        assertEquals("connected; config 0a refused: no exporter endpoint", AgentState.opampStatus)
+        changeLocalFile(exporter = true)
+        expect("UNSET", "APPLIED 0a")
+        assertEquals("connected; config 0a applied", AgentState.opampStatus)
+        offer = "0b" to """{"wake_policy": "sometimes"}"""
+        nextMessage()
+        val reason = "wake_policy: must be one of never, when_charging, always"
+        expect("FAILED 0b $reason")
+        nextMessage()
+        expect()
+        assertEquals("connected; config 0b refused: $reason", AgentState.opampStatus)
     }
 
     @Test fun noStatusIsSentWhenItDidNotChange() = withBothServers {
