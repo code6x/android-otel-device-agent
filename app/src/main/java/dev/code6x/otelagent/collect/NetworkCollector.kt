@@ -125,7 +125,8 @@ class NetworkCollector(private val context: Context) : Collector {
         // Without this check TelephonyManager takes the SIM for calls.
         if (!SubscriptionManager.isValidSubscriptionId(sim)) return emptyMap()
         val signal = try {
-            context.getSystemService(TelephonyManager::class.java)?.createForSubscriptionId(sim)?.signalStrength
+            context.getSystemService(TelephonyManager::class.java)?.createForSubscriptionId(sim)
+                ?.takeIf { sendsSignal(it.simState) }?.signalStrength
         } catch (e: RuntimeException) {
             null // Android 15+ without a mobile radio; or a phone maker's own check. The other readings go on.
         }
@@ -165,6 +166,12 @@ class NetworkCollector(private val context: Context) : Collector {
             }
             return out
         }
+
+        /**
+         * Without a usable SIM the phone still measures a cell, for emergency calls, and some
+         * phones then keep a valid id for the SIM set for mobile data.
+         */
+        fun sendsSignal(simState: Int): Boolean = simState == TelephonyManager.SIM_STATE_READY
 
         /**
          * The type the bytes of a network are counted under; null when they are not counted:
