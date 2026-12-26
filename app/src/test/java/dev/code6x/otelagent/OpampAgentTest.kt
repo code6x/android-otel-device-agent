@@ -1,0 +1,191 @@
+package dev.code6x.otelagent
+
+import android.content.ContextWrapper
+import dev.code6x.otelagent.config.ConfigLoader
+import dev.code6x.otelagent.config.ConfigStore
+import okio.ByteString.Companion.decodeHex
+import okio.ByteString.Companion.encodeUtf8
+import opamp.proto.AgentConfigFile
+import opamp.proto.AgentConfigMap
+import opamp.proto.AgentRemoteConfig
+import opamp.proto.AgentToServer
+import opamp.proto.RemoteConfigStatus
+import opamp.proto.RemoteConfigStatuses
+import opamp.proto.ServerToAgent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.DataInputStream
+import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+
+/** The config status that a real local OpAMP server gets, after a change of the local file. */
+class OpampAgentTest {
+    @get:Rule val dir = TemporaryFolder()
+
+    /**
+     * The app without its Android service, and its OpAMP server. The server offers its config on
+     * each message ([always]), or only when the last status of the app has another hash.
+     */
+    private inner class Setup(private val always: Boolean) : AutoCloseable {
+        @Volatile var offer = "0a" to """{"wake_policy": "never"}"""
+        private var messages = 0
+        private var last = RemoteConfigStatus.Builder().build()
+        private val statuses = mutableListOf<String>()
+
+        private val socket = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        private val endpoint = "http://127.0.0.1:${socket.localPort}/v1/opamp"
+        private val files: File = dir.newFolder()
+        private val store = ConfigStore(object : ContextWrapper(null) {
+            override fun getFilesDir(): File = files
+        })
+        private val tick = Executors.newSingleThreadExecutor()
+        private val agent = OpampAgent(
+            endpoint, store, ByteArray(16) { 1 }, { ConfigLoader.effectiveJson(store.load().entries) }, { reload() },
+        )
+
+        private fun reload() {
+            tick.execute { agent.configChanged() }
+        }
+
+        private fun answer(s: Socket) {
+            val input = DataInputStream(s.getInputStream())
+            fun line() = generateSequence { input.readByte().toInt().toChar() }.takeWhile { it != '\n' }.joinToString("").trim()
+            val length = generateSequence { line().ifEmpty { null } }.toList()
+                .single { it.startsWith("content-length:", ignoreCase = true) }.substringAfter(':').trim().toInt()
+            val message = AgentToServer.ADAPTER.decode(ByteArray(length).also { input.readFully(it) })
+            val (hash, body) = offer
+            val answer = ServerToAgent.Builder().instance_uid(message.instance_uid)
+            synchronized(statuses) {
+                messages++
+                message.remote_config_status?.let {
+                    last = it
+                    statuses += listOf(it.status.name.substringAfter('_'), it.last_remote_config_hash.hex(), it.error_message)
+                        .filter(String::isNotEmpty).joinToString(" ")
+                }
+                if (always || last.last_remote_config_hash.hex() != hash) {
+                    val file = AgentConfigFile.Builder().body(body.encodeUtf8()).build()
+                    answer.remote_config(
+                        AgentRemoteConfig.Builder().config_hash(hash.decodeHex())
+                            .config(AgentConfigMap.Builder().config_map(mapOf("" to file)).build()).build(),
+                    )
+                }
+            }
+            val out = answer.build().encode()
+            s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray() + out)
+        }
+
+        fun start() {
+            thread(isDaemon = true) {
+                while (!socket.isClosed) {
+                    try {
+                        socket.accept().use { answer(it) }
+                    } catch (_: IOException) {
+                    }
+                }
+            }
+            tick.execute { agent.start() }
+        }
+
+        /** Imports a local file, with or without an exporter endpoint. */
+        fun localFile(exporter: Boolean) {
+            val url = if (exporter) "https://collector.example/v1/metrics" else ""
+            store.import("""{"exporter": {"endpoint": "$url"}, "opamp": {"endpoint": "$endpoint"}}""")
+        }
+
+        fun changeLocalFile(exporter: Boolean) {
+            localFile(exporter)
+            reload()
+        }
+
+        /**
+         * Since the last call the app sent these statuses, and then it stopped sending messages. A
+         * loop never stops; the next poll comes only after 30 s.
+         */
+        fun expect(vararg expected: String) {
+            var before = -1
+            repeat(100) {
+                Thread.sleep(100)
+                synchronized(statuses) {
+                    if (statuses == expected.toList() && messages == before) {
+                        statuses.clear()
+                        return
+                    }
+                    before = messages
+                }
+            }
+            synchronized(statuses) {
+                fail("always=$always: expected ${expected.toList()} and then no message, but got ${statuses.take(9)} in $messages messages")
+            }
+        }
+
+        override fun close() {
+            tick.submit { agent.stop() }.get()
+            tick.shutdown()
+            socket.close()
+        }
+    }
+
+    private fun withBothServers(test: Setup.() -> Unit) = listOf(false, true).forEach { always -> Setup(always).use(test) }
+
+    private val noExporter = "FAILED 0a no exporter endpoint"
+
+    @Test fun theStatusOfTheSavedConfig() {
+        val used = OpampAgent.savedStatus("0a1b")
+        assertEquals(RemoteConfigStatuses.RemoteConfigStatuses_APPLIED, used.status)
+        assertEquals("0a1b", used.last_remote_config_hash.hex())
+        // Not in use: the same as before any config, so no hash that keeps the server from a new offer.
+        assertEquals(RemoteConfigStatus.Builder().build(), OpampAgent.savedStatus(""))
+    }
+
+    @Test fun aRefusedConfigIsUsedAfterTheLocalFileIsRepaired() = withBothServers {
+        localFile(exporter = false)
+        start()
+        expect("UNSET", noExporter)
+        changeLocalFile(exporter = true)
+        expect("UNSET", "APPLIED 0a")
+    }
+
+    @Test fun aConfigThatIsNotUsedAnyMoreIsNotReportedAsApplied() = withBothServers {
+        localFile(exporter = true)
+        start()
+        expect("UNSET", "APPLIED 0a")
+        changeLocalFile(exporter = false)
+        expect("UNSET", noExporter)
+        // The saved config is in use again.
+        changeLocalFile(exporter = true)
+        expect("APPLIED 0a")
+    }
+
+    @Test fun aConfigThatStaysRefusedIsRefusedOnceForEachChange() = withBothServers {
+        localFile(exporter = true)
+        start()
+        expect("UNSET", "APPLIED 0a")
+        offer = "0b" to """{"wake_policy": "sometimes"}"""
+        val refused = "FAILED 0b wake_policy: must be one of never, when_charging, always"
+        changeLocalFile(exporter = true)
+        expect(refused)
+        // Config 0a is in use all the time.
+        changeLocalFile(exporter = true)
+        expect("APPLIED 0a", refused)
+        changeLocalFile(exporter = false)
+        expect("UNSET", refused)
+        changeLocalFile(exporter = false)
+        expect("UNSET", refused)
+    }
+
+    @Test fun noStatusIsSentWhenItDidNotChange() = withBothServers {
+        localFile(exporter = true)
+        start()
+        expect("UNSET", "APPLIED 0a")
+        changeLocalFile(exporter = true)
+        expect()
+    }
+}

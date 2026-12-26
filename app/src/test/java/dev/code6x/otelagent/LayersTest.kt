@@ -221,6 +221,13 @@ class LayersTest {
         )
     }
 
+    @Test fun headers_doNotFollowAUrlWithThreeSlashes() {
+        // OkHttp skips the third slash and takes the host after it.
+        val a = Triple("https:///a.example/x", null, listOf("Low"))
+        assertHeaders(emptyList(), true, load(a, Triple("https:///b.example/x", null, emptyList())))
+        assertHeaders(listOf("Low"), false, load(a, a.copy(third = emptyList())))
+    }
+
     @Test fun headers_aHostHeaderThatWasRemovedDoesNotCount() {
         val c = Layers.merge(
             listOf(

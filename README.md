@@ -453,6 +453,10 @@ with the name `""` (or as the only file).
   `APPLIED` with the config hash.
 - **A wrong config** is refused: the app reports `FAILED` with the reason,
   and the last good config stays.
+- **After a change of the local file or the managed configurations** the app
+  reports `APPLIED` with the hash of the saved OpAMP config when that config is
+  in use, else no status and no hash. So the server offers a config that is not
+  in use again, and the app checks it again.
 - **An empty config** changes nothing. The server sends one, for example,
   when it has no config for this agent, also after a reconnect or a restart.
   The last good config stays.

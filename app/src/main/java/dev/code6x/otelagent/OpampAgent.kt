@@ -20,6 +20,7 @@ import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import opamp.proto.AgentConfigFile
 import opamp.proto.AgentConfigMap
+import opamp.proto.AgentRemoteConfig
 import opamp.proto.ComponentHealth
 import opamp.proto.EffectiveConfig
 import opamp.proto.RemoteConfigStatus
@@ -73,24 +74,20 @@ class OpampAgent(
             .enableHealthReporting(health())
             .build(Callbacks())
         client = c
-        val hash = store.opampHash(endpoint)
-        if (hash.isNotEmpty()) {
-            // After a restart: report the config that is still in effect.
-            c.setRemoteConfigStatus(status(hash.decodeHex(), RemoteConfigStatuses.RemoteConfigStatuses_APPLIED, ""))
-        }
+        // After a restart: report the config that is still in effect.
+        val hash = reportSaved(c)
         AgentState.opampStatus = "connecting"
         Log.i(TAG, "OpAMP client started, last config hash ${hash.ifEmpty { "none" }}")
     }
 
     /** After [stop], a last answer of this server can still come. The next client may already run. */
     @Volatile private var stopped = false
-    private val saveLock = Any()
 
-    /** The last offer was refused; after a change of the other layers it may work. */
-    @Volatile private var lastRefused = false
+    /** Held to handle an offer and to report the saved config, so an old status never replaces a newer one. */
+    private val lock = Any()
 
     fun stop() {
-        synchronized(saveLock) { stopped = true }
+        synchronized(lock) { stopped = true }
         try {
             client?.close()
         } catch (e: Exception) {
@@ -102,11 +99,26 @@ class OpampAgent(
 
     /**
      * The config in use changed: report it. An offer that is not in use (refused before, or the
-     * saved one that the other layers refuse now) is checked again with the next message.
+     * saved one that the other layers refuse now) is checked again: the status does not hold its
+     * hash any more, so the server offers it again.
      */
     fun configChanged() {
-        lastSeen = if (lastRefused) "" else store.opampHash(endpoint)
+        val hash = reportSaved(client ?: return)
+        if (AgentState.opampStatus.startsWith("connected")) {
+            AgentState.opampStatus = if (hash.isEmpty()) "connected" else "connected; config $hash applied"
+        }
         effective.notifyUpdate()
+    }
+
+    /**
+     * Reports if the saved config is in use, and returns its hash (empty: not in use). The client
+     * sends nothing when the status is the same as before.
+     */
+    private fun reportSaved(client: OpampClient): String = synchronized(lock) {
+        val hash = store.opampHash(endpoint)
+        lastSeen = hash
+        client.setRemoteConfigStatus(savedStatus(hash))
+        hash
     }
 
     /** Reports version, last export and buffer size. */
@@ -128,9 +140,6 @@ class OpampAgent(
             .build()
     }
 
-    private fun status(hash: ByteArray, s: RemoteConfigStatuses, error: String) = RemoteConfigStatus.Builder()
-        .last_remote_config_hash(hash.toByteString()).status(s).error_message(error).build()
-
     private inner class Callbacks : OpampClient.Callbacks {
         override fun onConnect(client: OpampClient) {
             if (stopped) return
@@ -150,13 +159,15 @@ class OpampAgent(
         }
 
         override fun onMessage(client: OpampClient, data: MessageData) {
-            if (stopped) return
             val remote = data.remoteConfig ?: return
+            synchronized(lock) { if (!stopped) handleOffer(client, remote) }
+        }
+
+        private fun handleOffer(client: OpampClient, remote: AgentRemoteConfig) {
             val hash = remote.config_hash.hex()
             // The server offers the same config again on each poll: handle each hash once.
             if (hash == lastSeen) return
             lastSeen = hash
-            lastRefused = false
             val files = remote.config?.config_map.orEmpty()
             val body = files[""]?.body?.utf8() ?: files.values.singleOrNull()?.body?.utf8()
             val result = when {
@@ -167,10 +178,7 @@ class OpampAgent(
             when (result) {
                 is RemoteResult.Applied -> {
                     try {
-                        synchronized(saveLock) {
-                            if (stopped) return
-                            store.saveOpamp(endpoint, body!!, hash)
-                        }
+                        store.saveOpamp(endpoint, body!!, hash)
                     } catch (e: Exception) {
                         lastSeen = "" // try again with the next offer
                         client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, "not saved: ${e.message}"))
@@ -183,7 +191,6 @@ class OpampAgent(
                     onApplied()
                 }
                 is RemoteResult.Refused -> {
-                    lastRefused = true
                     client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, result.reason))
                     AgentState.opampStatus = "connected; config $hash refused: ${result.reason}"
                     Log.w(TAG, "OpAMP config refused, hash $hash: ${result.reason}; the last good config stays")
@@ -197,6 +204,19 @@ class OpampAgent(
         const val TAG = "OtelAgent"
 
         fun newUid(): String = OpampClientBuilder.createRandomInstanceUid().toByteString().hex()
+
+        private fun status(hash: ByteArray, s: RemoteConfigStatuses, error: String) = RemoteConfigStatus.Builder()
+            .last_remote_config_hash(hash.toByteString()).status(s).error_message(error).build()
+
+        /**
+         * The status for the saved config with this [hash] (hex): `APPLIED`, or `UNSET` without a hash
+         * when [hash] is empty (no saved config, or not in use), so the server offers its config again.
+         */
+        fun savedStatus(hash: String): RemoteConfigStatus = status(
+            hash.decodeHex(),
+            if (hash.isEmpty()) RemoteConfigStatuses.RemoteConfigStatuses_UNSET else RemoteConfigStatuses.RemoteConfigStatuses_APPLIED,
+            "",
+        )
 
         fun String.decodeHex(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }

@@ -18,10 +18,12 @@ object Endpoints {
      * Scheme, host and port, to compare. A URL that does not parse is a server of its own. So is
      * one whose host name is written in another way than OkHttp reads it (for example with ß):
      * Android's sender may read it as another host. Such names are compared as they are written.
+     * A URL with three slashes is a server of its own too: its host part is empty.
      */
     fun server(url: String): String {
         val u = parse(url) ?: return url
         val written = url.substringAfter("://").takeWhile { it !in "/?#" }.substringAfterLast('@')
+        if (written.isEmpty()) return url
         return if (written.contains(u.host, ignoreCase = true)) "${u.scheme}://${u.host}:${u.port}" else "${u.scheme}://$written"
     }
 
