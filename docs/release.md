@@ -11,7 +11,7 @@ Before you push the tag, update the docs in a pull request: in `README.md` and
 `docs/metrics.md`, remove the "Not in vX.Y.Z" marks of the parts that this
 release adds, and the section "What is not released yet" when nothing is left
 in it. To find them all, search for the last released version, for example
-`grep -rnF "v0.1.0" README.md docs`.
+`grep -rnF "v0.2.0" README.md docs`.
 
 The workflow runs the unit tests, builds `assembleRelease` with
 `-PversionName=X.Y.Z` (versionCode = X·10000 + Y·100 + Z), checks the
