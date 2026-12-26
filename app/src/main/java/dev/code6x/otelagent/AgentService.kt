@@ -32,6 +32,7 @@ import dev.code6x.otelagent.collect.states
 import dev.code6x.otelagent.collect.Metrics
 import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.config.AgentConfig
+import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.ConfigStore
 import dev.code6x.otelagent.config.Endpoints
@@ -389,9 +390,9 @@ class AgentService : Service() {
         }
     }
 
-    /** Address and headers from the same config: a reload during a send must not mix two of them. */
+    /** Address, headers and compression from the same config: a reload during a send must not mix two of them. */
     private fun target(url: String, exporter: ExporterConfig): Target? =
-        if (url.isEmpty()) null else Target(url, exporter.headers, exporter.timeoutSeconds)
+        if (url.isEmpty()) null else Target(url, exporter.headers, exporter.timeoutSeconds, exporter.compression == Compression.GZIP)
 
     private fun sendNow(after: (() -> Unit)?) {
         try {
