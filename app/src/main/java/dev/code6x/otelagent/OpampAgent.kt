@@ -154,8 +154,9 @@ class OpampAgent(
 
     /**
      * Without a connection the library (1.63.0) forgets what the message held, for example a config
-     * status. It keeps that for the next message when the request fails in any other way, so here a
+     * status. It keeps that for the next message when the sender fails in any other way, so here a
      * network error is such a failure. The library then does not call onConnectFailed: [onFailed] does.
+     * Still forgotten: what was sent when the answer is OK but cannot be read, as from a login page.
      */
     private class KeepingHttpSender(private val sender: HttpSender, private val onFailed: (IOException) -> Unit) : HttpSender {
         override fun send(writer: HttpSender.BodyWriter, contentLength: Int): HttpSender.Response = try {

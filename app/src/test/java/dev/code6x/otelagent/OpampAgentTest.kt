@@ -115,14 +115,13 @@ class OpampAgentTest {
             var before = 0
             repeat(100) {
                 Thread.sleep(200)
-                if (lost > 0 && lost == before) {
-                    assertTrue(AgentState.opampStatus, AgentState.opampStatus.startsWith("connect failed: "))
+                if (lost > 0 && lost == before && AgentState.opampStatus.startsWith("connect failed: ")) {
                     offline = false
                     return
                 }
                 before = lost
             }
-            fail("always=$always: $lost messages")
+            fail("always=$always: $lost messages, ${AgentState.opampStatus}")
         }
 
         /** A message to the server, with no change of the config. */
