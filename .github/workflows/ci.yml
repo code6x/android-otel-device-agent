@@ -34,3 +34,11 @@ jobs:
 
       - name: Lint release
         run: ./gradlew :app:lintVitalRelease
+
+      - name: Grafana files are what tools/grafana.py writes
+        run: python3 tools/grafana.py --check
+
+      - name: Test the alert rules
+        run: >-
+          docker run --rm --entrypoint promtool -v "$PWD:/r:ro" -w /r/tools
+          prom/prometheus:v3.17.0 test rules grafana-test.yml

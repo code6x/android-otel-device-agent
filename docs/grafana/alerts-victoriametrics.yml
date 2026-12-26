@@ -1,0 +1,62 @@
+# Alert rules for VictoriaMetrics. Written by tools/grafana.py. How to use them: docs/grafana.md
+groups:
+  - name: android-otel-device-agent
+    rules:
+      - alert: DeviceNoData
+        expr: |
+          last_over_time((min by ("device.id") ({"device.agent.wake"}))[3d:5m]) == 1
+          unless
+          max by ("device.id") (last_over_time({"device.agent.wake"}[1h]))
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ index $labels "device.id" }}: no data for an hour'
+          description: 'Its readings should come on time. Look if it is on, has a network and reaches the receiver, and if the app runs. After a restart some phones wait for the first unlock.'
+      - alert: DeviceNoDataForADay
+        expr: |
+          last_over_time((min by ("device.id") ({"device.agent.wake"}))[3d:5m]) == 0
+          unless
+          max by ("device.id") (last_over_time({"device.agent.wake"}[1d]))
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ index $labels "device.id" }}: no data for a day'
+          description: 'It ran on battery, where readings can be some hours late, but not a day. The battery can be empty.'
+      - alert: DeviceBatteryLow
+        expr: |
+          last_over_time((max by ("device.id") ({"hw.battery.charge"}))[1d:5m]) <= 0.2
+          and
+          last_over_time((max by ("device.id") ({"device.battery.plug", "battery.plug"="none"}))[1d:5m]) == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ index $labels "device.id" }}: battery at {{ $value | humanizePercentage }}, not on power'
+          description: 'Charge it. This was its last reading: a phone that sleeps can have less by now.'
+      - alert: DeviceBatteryHot
+        expr: |
+          max by ("device.id") (last_over_time({"device.battery.temperature"}[20m])) > 45
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ index $labels "device.id" }}: battery at {{ $value }} °C'
+          description: 'Take it out of the sun, off the charger or out of its case, and look what uses the CPU.'
+      - alert: DeviceStorageFull
+        expr: |
+          last_over_time((max by ("device.id") ({"system.filesystem.usage", "system.filesystem.state"="used"}))[1d:5m])
+          /
+          last_over_time((max by ("device.id") ({"system.filesystem.limit"}))[1d:5m]) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ index $labels "device.id" }}: storage is {{ $value | humanizePercentage }} full'
+          description: 'Delete files or apps. Android gets slow and apps can fail when it is full.'
+      - alert: DeviceDataDropped
+        expr: |
+          sum by ("device.id") (rate({"device.agent.queue.dropped"}[1d])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ index $labels "device.id" }}: the app dropped readings in the last day'
+          description: 'The queue was full (buffer.max_bytes), readings were too old (buffer.max_age), or the receiver refused them (HTTP 400, 413 or 422: see the log of the receiver).'
