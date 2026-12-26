@@ -87,7 +87,8 @@ class MainActivity : Activity() {
             addView(root)
         })
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        handleShare(intent)
+        // Made again by Android: the old shared config was shown before, do not ask for it again.
+        if (savedInstanceState == null) handleShare(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
