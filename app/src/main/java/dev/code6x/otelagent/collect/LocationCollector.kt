@@ -2,6 +2,7 @@ package dev.code6x.otelagent.collect
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
@@ -19,6 +20,10 @@ import android.util.Log
 import dev.code6x.otelagent.config.LocationConfig
 import dev.code6x.otelagent.config.LocationMode
 import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** One position. [elapsedMs]: when it was measured, on the clock that also counts while the phone sleeps. */
 data class Fix(
@@ -65,6 +70,19 @@ class LocationCollector(
     private val manager: LocationManager? by lazy { context.getSystemService(LocationManager::class.java) }
     private val plan = LocationPlan()
     private var request: Request? = null
+    private val moves = MoveSensor(context, handler) {
+        Log.i(TAG, "location: the phone has moved")
+        plan.moved()
+        lookNow()
+    }
+
+    /** After a move the newest position can still be new enough: then this looks again when it is not. */
+    private val alarms: AlarmManager by lazy { context.getSystemService(AlarmManager::class.java) }
+    private val alarm = AlarmManager.OnAlarmListener { lookNow() }
+    private var alarmSet = false
+    private var toldNoSensor = false
+    private var closed = false
+    private val place = HeldPlace()
 
     /** By provider: the raw time of its last position, and what was made of it. */
     private val seen = HashMap<String, Pair<Long, Fix>>()
@@ -79,9 +97,67 @@ class LocationCollector(
         val cfg = config() ?: return emptyList()
         missing(context, cfg)?.let { throw NotAvailable(it) }
         val lm = manager ?: throw NotAvailable("this phone has no location service")
+        val fix = look(lm, cfg) ?: return emptyList()
+        return readings(place.of(fix, cfg.minDistanceMetres), cfg.precise)
+    }
+
+    /** The newest position. Asks for another one when it is time for that. */
+    private fun look(lm: LocationManager, cfg: LocationConfig): Fix? {
         val fix = newest(lm)
+        if (closed) return fix
         if (request == null && plan.asks(cfg, SystemClock.elapsedRealtime(), fix?.elapsedMs)) ask(lm, cfg)
-        return fix?.let { readings(it, cfg.precise) }.orEmpty()
+        // This position is good, also when the wait for the next move fails.
+        safely { watchMoves(cfg, fix) }
+        return fix
+    }
+
+    /** As [look], but not for a reading: a move, or its alarm. */
+    private fun lookNow() = safely {
+        val cfg = config()
+        val lm = manager
+        if (cfg != null && lm != null && missing(context, cfg) == null) look(lm, cfg)
+    }
+
+    /** Outside of a reading nothing else catches a fault of Android. Only its type goes to the log. */
+    private inline fun safely(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "location: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Waits for the next move, or after one for the time when the newest position is too old. */
+    private fun watchMoves(cfg: LocationConfig?, fix: Fix?) {
+        if (cfg?.mode != LocationMode.ACTIVE || cfg.moveMaxAgeSeconds == 0) {
+            moves.disarm()
+            stopAlarm()
+            return
+        }
+        if (!moves.exists) {
+            if (!toldNoSensor) Log.i(TAG, "location: this phone has no sensor for significant motion, so move_max_age is not used")
+            toldNoSensor = true
+            return
+        }
+        if (!plan.hasMoved) moves.arm()
+        // During a request: its end comes here again.
+        val at = if (request == null) plan.lookAt(cfg, SystemClock.elapsedRealtime(), fix?.elapsedMs) else null
+        stopAlarm()
+        if (at != null) {
+            alarmSet = true
+            val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
+            try {
+                alarms.setExact(type, at, ALARM, alarm, handler)
+            } catch (_: SecurityException) {
+                // Android 12 and 13 want the permission for exact alarms also here. This one can be some minutes late.
+                alarms.setWindow(type, at, WINDOW_MS, ALARM, alarm, handler)
+            }
+        }
+    }
+
+    private fun stopAlarm() {
+        if (alarmSet) alarms.cancel(alarm)
+        alarmSet = false
     }
 
     /** What the last request of each provider left. This starts nothing. */
@@ -129,10 +205,9 @@ class LocationCollector(
         request = null
         Log.i(TAG, "location: ${if (found) "a new position" else "no position"}")
         // First the reading, which takes a lock of its own.
-        if (found) {
-            plan.answered(SystemClock.elapsedRealtime())
-            onFix()
-        }
+        plan.ended(SystemClock.elapsedRealtime(), found)
+        if (found) onFix()
+        safely { watchMoves(config(), manager?.let { newest(it) }) }
         if (lock.isHeld) lock.release()
     }
 
@@ -193,10 +268,20 @@ class LocationCollector(
     /** Battery save mode, or a new config that no longer wants this request: the GPS stops now. */
     override fun configChanged() {
         val cfg = config()
-        if (cfg?.mode != LocationMode.ACTIVE || cfg.precise != request?.precise) close()
+        if (cfg?.mode != LocationMode.ACTIVE || cfg.precise != request?.precise) stopRequest()
+        // The next reading starts it again.
+        moves.disarm()
+        stopAlarm()
     }
 
     override fun close() {
+        closed = true
+        stopRequest()
+        moves.disarm()
+        stopAlarm()
+    }
+
+    private fun stopRequest() {
         val r = request ?: return
         request = null
         r.cancel()
@@ -209,6 +294,11 @@ class LocationCollector(
 
         /** The longest time for one provider. */
         const val LIMIT_MS = 30_000L
+
+        private const val ALARM = "otelagent:location"
+
+        /** Android makes it longer, up to 10 minutes, and a phone that sleeps wakes only at its end. So ask for a short one. */
+        private const val WINDOW_MS = 1000L
 
         private fun has(context: Context, permission: String) =
             context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -250,22 +340,57 @@ class LocationCollector(
     }
 }
 
+/** Keeps the place while new positions are near it, for `min_distance`. */
+class HeldPlace {
+    /** The position that gave the place. */
+    private var held: Fix? = null
+
+    /**
+     * What to send for [fix]: nearer than [metres] to the held place it gets that place, and keeps its own time. So a phone that
+     * lies still stays at one place, and small steps still add up to a new one. A much more accurate position
+     * is a better place: the first one is often from the network.
+     */
+    fun of(fix: Fix, metres: Int): Fix {
+        val h = held
+        if (h == null || metres == 0 || LocationPlan.distance(h, fix) >= metres || better(fix, h)) {
+            held = fix
+            return fix
+        }
+        val altitude = h.altitude ?: fix.altitude
+        held = h.copy(altitude = altitude)
+        return fix.copy(latitude = h.latitude, longitude = h.longitude, altitude = altitude.takeIf { fix.altitude != null })
+    }
+
+    private fun better(fix: Fix, than: Fix) = fix.accuracy != null && (than.accuracy == null || fix.accuracy < than.accuracy / 2)
+}
+
 /** When to ask for a position, and whom. No Android calls here, so that unit tests can check it. */
 class LocationPlan {
     private var askedMs: Long? = null
     private var answeredMs: Long? = null
+    private var endedMs: Long? = null
     private var readsAnswer = false
     private var precise: Boolean? = null
 
-    /** A request found a position at [now]: the next reading comes from this, and does not ask again. */
-    fun answered(now: Long) {
+    /** The phone has moved since the last request. */
+    var hasMoved = false
+        private set
+
+    fun moved() {
+        hasMoved = true
+    }
+
+    /** A request ended at [now]. When it [found] a position, the next reading comes from this, and does not ask again. */
+    fun ended(now: Long, found: Boolean) {
+        endedMs = now
+        if (!found) return
         answeredMs = now
         readsAnswer = true
     }
 
     /**
      * True when it is time for an active request at [now]: the newest position ([fixMs], null: none) is older than
-     * [LocationConfig.maxAgeSeconds]. A request that found nothing counts too: without this, a phone
+     * [LocationConfig.maxAgeSeconds], or than [LocationConfig.moveMaxAgeSeconds] after a move. A request that found nothing counts too: without this, a phone
      * in a cellar would search all the time.
      */
     fun asks(cfg: LocationConfig, now: Long, fixMs: Long?): Boolean {
@@ -278,16 +403,29 @@ class LocationPlan {
         // The last request may have had nobody to ask: other sources count now.
         if (cfg.precise != precise) askedMs = null
         precise = cfg.precise
+        if (now < next(cfg, fixMs) - SLACK_MS) return false
+        askedMs = now
+        hasMoved = false
+        return true
+    }
+
+    /** After a move: the time when the newest position ([fixMs]) is too old. Null: there was no move. */
+    fun lookAt(cfg: LocationConfig, now: Long, fixMs: Long?): Long? =
+        if (cfg.mode != LocationMode.ACTIVE || cfg.moveMaxAgeSeconds == 0 || !hasMoved) null else maxOf(next(cfg, fixMs), now + 1000)
+
+    /** The time of the next request, when no newer position comes before it. */
+    private fun next(cfg: LocationConfig, fixMs: Long?): Long {
         val asked = askedMs
         val answered = answeredMs
         // The answer comes some seconds after the reading that asked. It counts from that reading: with an
         // interval as long as max_age, it would else be a little too new each time, and every second request left out.
         // A position that came after the answer is from another app, and saves the request.
         val own = asked != null && answered != null && fixMs != null && fixMs in asked..answered + SLACK_MS
-        val last = if (own) asked else listOfNotNull(fixMs, asked).maxOrNull()
-        if (last != null && now - last < cfg.maxAgeSeconds * 1000L - SLACK_MS) return false
-        askedMs = now
-        return true
+        val last = (if (own) asked else listOfNotNull(fixMs, asked).maxOrNull()) ?: return 0
+        val old = last + cfg.maxAgeSeconds * 1000L
+        if (!hasMoved || cfg.moveMaxAgeSeconds == 0) return old
+        // From the end of a request: one that finds nothing can take a minute, and then needs a pause too.
+        return minOf(old, maxOf(last, endedMs ?: last) + cfg.moveMaxAgeSeconds * 1000L)
     }
 
     companion object {
@@ -310,6 +448,16 @@ class LocationPlan {
             val time = wallMs - (nowElapsedMs - fix.elapsedMs)
             return if (abs(time - fix.timeMs) <= CLOCK_MS) fix else fix.copy(timeMs = time)
         }
+
+        /** Metres between two positions, on a ball: less than 1 % wrong. */
+        fun distance(a: Fix, b: Fix): Double {
+            fun half(from: Double, to: Double) = sin(Math.toRadians(to - from) / 2).let { it * it }
+            val h = half(a.latitude, b.latitude) +
+                cos(Math.toRadians(a.latitude)) * cos(Math.toRadians(b.latitude)) * half(a.longitude, b.longitude)
+            return 2 * EARTH_RADIUS * asin(sqrt(h.coerceIn(0.0, 1.0)))
+        }
+
+        private const val EARTH_RADIUS = 6_371_000.0
 
         /** The two clocks are read one after the other. */
         private const val CLOCK_MS = 1000L

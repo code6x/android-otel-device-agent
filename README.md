@@ -330,6 +330,8 @@ default. Example (all keys):
 | `collectors.battery.current_unit` | `auto` | Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
 | `collectors.location.mode` | `passive` | `passive` or `active`, see [Location](#location-optional) |
 | `collectors.location.max_age` | `900` | Only for `active`: seconds, 10–86400. When the newest position is older, the app asks for a new one |
+| `collectors.location.move_max_age` | `0` | Only for `active`: the same after the phone has moved, seconds, 60–86400. `0`: a move changes nothing |
+| `collectors.location.min_distance` | `0` | Metres, 0–100000. A new position nearer than this to the last one keeps the place of the last one. `0`: off |
 | `collectors.location.precision` | `approximate` | `approximate` (about a kilometre, no GPS) or `precise` (GPS too) |
 | `shell.access` | `shizuku` | How the shell collectors run their commands: `shizuku`, `root` (with `su`), or `auto` (root when it is given, else Shizuku). Only the local config can set it, not managed configurations or OpAMP. See [Root](#root) |
 | `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first. Allowed: 65536 to 1073741824 |
@@ -643,6 +645,25 @@ has the list of values.
   `collectors.location.interval` is the same as one of that length.
 - In [battery save mode](#battery-save-mode) the app makes no requests, and reads only what is there.
 
+**When the phone moves:** Android cannot tell the distance without a new position. But many phones have a
+sensor for significant motion: it reports that the person with the phone walks or drives away, uses very little power
+and needs no permission. With `move_max_age`, the app asks for a position after such a move
+when the newest one is older than this time. So a phone that lies still needs few requests, and one on the way
+gives a position often:
+
+```json
+"location": {"enabled": true, "mode": "active", "max_age": 14400, "move_max_age": 300, "min_distance": 50, "precision": "precise"}
+```
+
+- While the phone goes on moving, there is a request each `move_max_age` seconds, also when the phone would else sleep.
+- When a request after a move finds nothing (for example indoors), the next one comes after the next move or after `max_age`.
+- On a phone without this sensor only `max_age` counts. The log says so once.
+- Turn off the battery optimisation for the app ([setup checklist](#setup-checklist)). Else Android can hold back the
+  request after a move for hours.
+- With battery optimisation on, Android 12 and 13 also need "Alarms & reminders". Else a request can come some minutes late.
+- `min_distance` hides the small jumps of a phone that lies still, also with `passive`: the place stays the same, and
+  time, accuracy, speed and direction are those of the new position. A much more accurate position replaces the place.
+
 **`precision`:** `approximate` asks only the network (Wi-Fi and mobile cells), and never the GPS. It
 sends the place rounded to about a kilometre, without altitude, speed and direction.
 Many phones without Google services have no such source: then only `precise` finds a position.
@@ -657,8 +678,8 @@ collector sends nothing and the app screen says why. All other collectors go on.
 
 **Privacy:** a position says where a person lives, works and goes. So:
 
-- only the local config can turn the collector on, or change `mode`, `max_age` and
-  `precision`. Managed configurations and OpAMP can only turn it off, and set its interval. But they
+- only the local config can turn the collector on, or change `mode`, `max_age`,
+  `move_max_age`, `min_distance` and `precision`. Managed configurations and OpAMP can only turn it off, and set its interval. But they
   can change `exporter.endpoint`, as for all other data: then the positions go there too;
 - the notification of the service says that the location is read;
 - the app never writes a position to the log of the phone;
@@ -687,7 +708,7 @@ readings come does not keep the CPU awake all the time. Without the
 "Alarms & reminders" permission (Android 12+ may not grant it), it holds a
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock, except for the start and end of
-[battery save mode](#battery-save-mode), for a request of the [location](#location-optional), and for this:
+[battery save mode](#battery-save-mode), for the [location](#location-optional) (a request, and a move with `move_max_age`), and for this:
 
 When the charger is connected or taken off, the app reads the battery at once (when the
 collector `battery` is on), and keeps the CPU awake until this is sent, for one minute at
