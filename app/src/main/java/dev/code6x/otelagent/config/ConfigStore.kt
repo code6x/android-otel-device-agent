@@ -8,6 +8,7 @@ import android.util.Log
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * The config layers on the phone: the local file (imported by file, share sheet, QR code text
@@ -46,7 +47,11 @@ class ConfigStore(private val context: Context) {
     /** The layers under OpAMP: the local file and the managed configurations. */
     fun baseLayers(warnings: MutableList<String> = mutableListOf()): List<Pair<Source, String>> {
         val out = mutableListOf<Pair<Source, String>>()
-        if (file.exists()) out += Source.LOCAL_FILE to file.readText()
+        try {
+            out += Source.LOCAL_FILE to file.readText()
+        } catch (_: FileNotFoundException) {
+            // No local config, or it was removed just now.
+        }
         try {
             Layers.managedToJson(managed())?.let { out += Source.MANAGED to it }
         } catch (e: ConfigException) {

@@ -84,9 +84,13 @@ class OpampAgent(
 
     /** After [stop], a last answer of this server can still come. The next client may already run. */
     @Volatile private var stopped = false
+    private val saveLock = Any()
+
+    /** The last offer was refused; after a change of the other layers it may work. */
+    @Volatile private var lastRefused = false
 
     fun stop() {
-        stopped = true
+        synchronized(saveLock) { stopped = true }
         try {
             client?.close()
         } catch (e: Exception) {
@@ -101,7 +105,7 @@ class OpampAgent(
      * saved one that the other layers refuse now) is checked again with the next message.
      */
     fun configChanged() {
-        lastSeen = store.opampHash(endpoint)
+        lastSeen = if (lastRefused) "" else store.opampHash(endpoint)
         effective.notifyUpdate()
     }
 
@@ -141,7 +145,8 @@ class OpampAgent(
         }
 
         override fun onErrorResponse(client: OpampClient, error: ServerErrorResponse) {
-            Log.w(TAG, "OpAMP server error: ${Endpoints.safeText(error.error_message)}")
+            // Not its text: the server may repeat our URL or a header in it.
+            Log.w(TAG, "OpAMP server error: ${error.type}")
         }
 
         override fun onMessage(client: OpampClient, data: MessageData) {
@@ -151,6 +156,7 @@ class OpampAgent(
             // The server offers the same config again on each poll: handle each hash once.
             if (hash == lastSeen) return
             lastSeen = hash
+            lastRefused = false
             val files = remote.config?.config_map.orEmpty()
             val body = files[""]?.body?.utf8() ?: files.values.singleOrNull()?.body?.utf8()
             val result = when {
@@ -161,7 +167,10 @@ class OpampAgent(
             when (result) {
                 is RemoteResult.Applied -> {
                     try {
-                        store.saveOpamp(endpoint, body!!, hash)
+                        synchronized(saveLock) {
+                            if (stopped) return
+                            store.saveOpamp(endpoint, body!!, hash)
+                        }
                     } catch (e: Exception) {
                         lastSeen = "" // try again with the next offer
                         client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, "not saved: ${e.message}"))
@@ -174,6 +183,7 @@ class OpampAgent(
                     onApplied()
                 }
                 is RemoteResult.Refused -> {
+                    lastRefused = true
                     client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, result.reason))
                     AgentState.opampStatus = "connected; config $hash refused: ${result.reason}"
                     Log.w(TAG, "OpAMP config refused, hash $hash: ${result.reason}; the last good config stays")

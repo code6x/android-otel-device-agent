@@ -1,15 +1,10 @@
 package dev.code6x.otelagent
 
-import dev.code6x.otelagent.config.Endpoints
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AgentStateTest {
-    @Test fun aQueryInATextWithoutAUrlIsHidden() {
-        assertEquals("Invalid request /opamp?(hidden) here", Endpoints.safeText("Invalid request /opamp?token=secret here"))
-    }
-
     @After fun reset() {
         AgentState.lastExportResult = ""
         AgentState.lastLogExportResult = ""

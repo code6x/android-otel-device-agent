@@ -114,10 +114,13 @@ object ConfigLoader {
         throw ConfigException(BAD_JSON)
     }
 
-    /** The key for a message. Of a bad header name only the good start: somebody may have put "Name: value" there. */
+    /**
+     * The key for a message. Under headers only the good start of the header name: somebody may
+     * have put "Name: value" there, or a value as a key.
+     */
     private fun label(p: List<String>): String {
         val header = p.getOrNull(HEADERS.size)
-        if (header == null || p.subList(0, HEADERS.size) != HEADERS || header.all(::tokenChar)) return p.joinToString(" > ")
+        if (header == null || p.subList(0, HEADERS.size) != HEADERS || isHeader(p) && header.all(::tokenChar)) return p.joinToString(" > ")
         return "${HEADERS.joinToString(" > ")} > ${header.takeWhile(::tokenChar)}..."
     }
 
@@ -162,8 +165,9 @@ object ConfigLoader {
                 warnings += "exporter > headers (${source.label}): this layer sets an endpoint or a Host header of another server, " +
                     "so headers from the layers under it are not used: ${old.joinToString { it.last() }}"
             }
-            if (now.isNotEmpty()) servers = now
             merged += layer
+            // After the change, so a header that was removed does not count.
+            servers(merged).let { if (it.isNotEmpty()) servers = it }
         }
         val config = build(merged.mapValues { it.value.value })
         if (config.collector("apps").enabled && config.appPackages.isEmpty()) {

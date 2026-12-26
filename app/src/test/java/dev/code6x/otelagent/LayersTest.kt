@@ -164,6 +164,28 @@ class LayersTest {
         )
     }
 
+    @Test fun headers_aHostHeaderThatWasRemovedDoesNotCount() {
+        val c = Layers.merge(
+            listOf(
+                Source.LOCAL_FILE to """{"exporter": {"endpoint": "https://a.example/", "headers": {"Host": "t.example"}}, "opamp": {"endpoint": "wss://o.example/"}}""",
+                Source.MANAGED to """{"exporter": {"endpoint": "https://b.example/", "headers": {"X-Token": "secret"}}}""",
+            ),
+            """{"exporter": {"headers": {"Host": "t.example"}}}""",
+        ).config
+        assertEquals(mapOf("Host" to "t.example"), c.exporter.headers)
+    }
+
+    @Test fun headers_stayWhenOnlyThePathOfAUnicodeHostChanges() {
+        val c = Layers.merge(
+            listOf(
+                Source.LOCAL_FILE to """{"exporter": {"endpoint": "https://b\u00fccher.example/m", "headers": {"X-Token": "t"}}}""",
+                Source.MANAGED to """{"exporter": {"logs_endpoint": "https://b\u00fccher.example/l"}}""",
+            ),
+            null,
+        ).config
+        assertEquals(mapOf("X-Token" to "t"), c.exporter.headers)
+    }
+
     @Test fun headers_anEndpointWithoutAHostDoesNotCrash() {
         for (url in listOf("http://", "https://:443", "http://[", "http://%", "x")) {
             val over = Source.MANAGED to JSONObject(mapOf("exporter" to mapOf("endpoint" to url))).toString()

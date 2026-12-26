@@ -7,7 +7,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 object Endpoints {
     private const val HIDDEN = "(hidden)"
     private val URL_START = Regex("(?:http|ws)s?://")
-    private val QUERY = Regex("""\?\S+""")
 
     /** Null: not a URL with a usable host. OkHttp reads ws:// as http:// and wss:// as https://, so we do too. */
     fun parse(url: String): HttpUrl? {
@@ -18,12 +17,12 @@ object Endpoints {
     /**
      * Scheme, host and port, to compare. A URL that does not parse is a server of its own. So is
      * one whose host name is written in another way than OkHttp reads it (for example with ß):
-     * Android's sender may read it as another host.
+     * Android's sender may read it as another host. Such names are compared as they are written.
      */
     fun server(url: String): String {
         val u = parse(url) ?: return url
         val written = url.substringAfter("://").takeWhile { it !in "/?#" }.substringAfterLast('@')
-        return if (written.contains(u.host, ignoreCase = true)) "${u.scheme}://${u.host}:${u.port}" else url
+        return if (written.contains(u.host, ignoreCase = true)) "${u.scheme}://${u.host}:${u.port}" else "${u.scheme}://$written"
     }
 
     /** The URL to show: user name, password, query and fragment hidden, as they can hold a token. */
@@ -40,12 +39,9 @@ object Endpoints {
         return if (url.trim().startsWith("ws")) "ws" + s.removePrefix("http") else s
     }
 
-    /**
-     * An error text to show. A URL in it is made safe; it counts to the end, as a URL may hold
-     * spaces. A query without the start of the URL ("/v1/opamp?token=...") is hidden too.
-     */
+    /** An error text to show. A URL in it is made safe; it counts to the end, as a URL may hold spaces. */
     fun safeText(text: String): String {
-        val start = URL_START.find(text)?.range?.first ?: text.length
-        return text.substring(0, start).replace(QUERY, "?$HIDDEN") + safe(text.substring(start))
+        val start = URL_START.find(text)?.range?.first ?: return text
+        return text.substring(0, start) + safe(text.substring(start))
     }
 }

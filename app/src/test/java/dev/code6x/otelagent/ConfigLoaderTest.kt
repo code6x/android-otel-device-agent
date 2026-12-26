@@ -198,6 +198,10 @@ class ConfigLoaderTest {
             assertFalse(text, text.contains("secret"))
         }
 
+        val nested = local("""{"exporter": {"headers": {"Authorization": {"Bearer secret": true}}}}""").warnings.joinToString()
+        assertTrue(nested, nested.contains("exporter > headers > Authorization"))
+        assertFalse(nested, nested.contains("secret"))
+
         // v0.1.0 and Android take a tab and text that is not ASCII, so an update must not refuse them.
         val ok = mapOf("Authorization" to "Basic dXNlcjpwYXNz==", "x_a.b~1" to " !~", "X-Empty" to "", "X-Label" to "caf\u00e9\t1")
         assertEquals(ok, local(JSONObject(mapOf("exporter" to mapOf("headers" to ok))).toString()).config.exporter.headers)
