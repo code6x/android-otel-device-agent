@@ -99,4 +99,17 @@ class OtlpEncoderTest {
         assertEquals(5_000_000_000, rec.timeUnixNano)
         assertEquals("3", attrs(rec.attributesList)["device.boot.count"])
     }
+
+    /** The sender puts the bodies of waiting files one after the other. */
+    @Test fun bodiesOneAfterTheOtherAreOneRequest() {
+        val metrics = (1L..3L).map { encoder.metrics(listOf(Reading(Metrics.SCREEN_ON, it.toDouble())), it * 1000) }
+        val points = ExportMetricsServiceRequest.parseFrom(metrics.reduce(ByteArray::plus)).resourceMetricsList
+            .map { it.scopeMetricsList.single().metricsList.single().gauge.dataPointsList.single() }
+        assertEquals(listOf(1.0, 2.0, 3.0), points.map { it.asDouble })
+        assertEquals(listOf(1L, 2L, 3L), points.map { it.timeUnixNano / 1_000_000_000 })
+
+        val logs = (1L..2L).map { encoder.log("device.boot", "device boot $it", emptyMap(), it * 1000, 6000) }
+        val records = ExportLogsServiceRequest.parseFrom(logs.reduce(ByteArray::plus)).resourceLogsList.map { it.scopeLogsList.single().logRecordsList.single() }
+        assertEquals(listOf("device boot 1", "device boot 2"), records.map { it.body.stringValue })
+    }
 }

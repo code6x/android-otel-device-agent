@@ -16,7 +16,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
@@ -96,7 +99,7 @@ class QueueTest {
         val q = queue()
         repeat(3) { q.add(byteArrayOf(it.toByte())) }
         lateinit var sender: QueueSender
-        sender = QueueSender(q, Poster { _, _ -> sender.stopped = true; 200 })
+        sender = QueueSender(q, Poster { _, _ -> sender.stopped = true; 200 }, maxJoinedBytes = 1)
         val r = sender.drain(target)
         assertEquals(1, r.sent)
         assertEquals(2, r.left)
@@ -135,7 +138,7 @@ class QueueTest {
         val posted = mutableListOf<Byte>()
         val codes = ArrayDeque(listOf(200, 503))
         var done = 0
-        val sender = QueueSender(q, Poster { _, body -> posted += body[0]; codes.removeFirst() }) { done++ }
+        val sender = QueueSender(q, Poster { _, body -> posted += body[0]; codes.removeFirst() }, maxJoinedBytes = 1) { done++ }
         val r = sender.drain(target)
         assertEquals(1, r.sent)
         assertEquals(2, r.left)
@@ -160,7 +163,7 @@ class QueueTest {
         repeat(2) { q.add(byteArrayOf(it.toByte())) }
         val codes = ArrayDeque(listOf(400, 204))
         var done = 0
-        val r = QueueSender(q, Poster { _, _ -> codes.removeFirst() }) { done++ }.drain(target)
+        val r = QueueSender(q, Poster { _, _ -> codes.removeFirst() }, maxJoinedBytes = 1) { done++ }.drain(target)
         assertEquals(2, done)
         assertEquals(1, r.sent)
         assertEquals(1, r.dropped)
@@ -175,7 +178,7 @@ class QueueTest {
             var posts = 0
             val r = QueueSender(q, Poster { _, _ -> posts++; code }).drain(target)
             assertEquals("HTTP $code keeps all files", 3, r.left)
-            assertEquals("HTTP $code stops at the first file", 1, posts)
+            assertEquals("HTTP $code stops at the first request", 1, posts)
             assertEquals(0, r.dropped)
         }
     }
@@ -215,7 +218,7 @@ class QueueTest {
         val codes = ArrayDeque(listOf(200, 400, 413, 503))
         val failures = mutableListOf<SendFailure>()
         var taken = 0
-        val sender = QueueSender(q, Poster { _, _ -> codes.removeFirstOrNull() ?: throw SocketTimeoutException() }, { failures += it }, { taken++ })
+        val sender = QueueSender(q, Poster { _, _ -> codes.removeFirstOrNull() ?: throw SocketTimeoutException() }, { failures += it }, { taken++ }, maxJoinedBytes = 1)
         // One file is taken, two are dropped, then the send stops at the 503.
         sender.drain(target)
         assertEquals(1, taken)
@@ -241,8 +244,87 @@ class QueueTest {
         val failures = mutableListOf<SendFailure>()
         // While the first file is on its way, the second one goes.
         val poster = Poster { _, body -> if (posted.isEmpty()) q.files()[1].delete(); posted += body[0]; 200 }
-        assertEquals(SendResult(2, 0, 0, null), QueueSender(q, poster, { failures += it }).drain(target))
+        assertEquals(SendResult(2, 0, 0, null), QueueSender(q, poster, { failures += it }, maxJoinedBytes = 1).drain(target))
         assertEquals(listOf<Byte>(0, 2), posted)
         assertEquals(emptyList<SendFailure>(), failures)
+    }
+
+    /** A queue with files of [size] bytes: the first holds only 0, the second only 1, and so on. */
+    private fun filled(count: Int, size: Int = 1) = queue().also { q ->
+        repeat(count) {
+            q.add(ByteArray(size) { _ -> it.toByte() })
+            now += 1000
+        }
+    }
+
+    @Test fun waitingFilesGoOutTogether() {
+        val q = filled(5)
+        val posted = mutableListOf<List<Byte>>()
+        var done = 0
+        var taken = 0
+        val r = QueueSender(q, Poster { _, body -> posted += body.toList(); 200 }, onSent = { taken++ }) { done++ }.drain(target)
+        assertEquals(SendResult(5, 0, 0, null), r)
+        assertEquals(listOf(listOf<Byte>(0, 1, 2, 3, 4)), posted)
+        assertEquals("once for each request", listOf(1, 1), listOf(taken, done))
+    }
+
+    @Test fun joinedRequestsHaveALimit() {
+        val q = filled(5, size = 100)
+        q.add(ByteArray(300) { 5 })
+        now += 1000
+        q.add(ByteArray(100) { 6 })
+        val sizes = mutableListOf<Int>()
+        assertEquals(7, QueueSender(q, Poster { _, body -> sizes += body.size; 200 }, maxJoinedBytes = 200).drain(target).sent)
+        // A file above the limit goes alone.
+        assertEquals(listOf(200, 200, 100, 300, 100), sizes)
+    }
+
+    @Test fun onlyTheBadFileIsDropped() {
+        for (bad in 0..9) {
+            val q = filled(10)
+            val taken = mutableListOf<Byte>()
+            var posts = 0
+            val poster = Poster { _, body -> posts++; if (bad.toByte() in body) 400 else 200.also { taken += body.toList() } }
+            val r = QueueSender(q, poster).drain(target)
+            assertEquals(SendResult(9, 1, 0, "HTTP 400, file dropped"), r)
+            assertEquals("each other file once and in order", (0..9).map { it.toByte() } - bad.toByte(), taken)
+            assertEquals(1, q.dropped)
+            assertTrue("$posts requests for file $bad", posts <= 11)
+        }
+    }
+
+    @Test fun filesThatAreTooLargeTogetherAreNotDropped() {
+        val q = filled(20)
+        val taken = mutableListOf<Byte>()
+        val poster = Poster { _, body -> if (body.size > 3) 413 else 200.also { taken += body.toList() } }
+        assertEquals(SendResult(20, 0, 0, null), QueueSender(q, poster).drain(target))
+        assertEquals((0..19).map { it.toByte() }, taken)
+    }
+
+    @Test fun aFailureMakesTheNextRequestSmaller() {
+        for (failure in listOf(SocketTimeoutException(), SocketException("Broken pipe"), null)) {
+            val q = filled(8)
+            val sizes = mutableListOf<Int>()
+            val sender = QueueSender(q, Poster { _, body -> sizes += body.size; if (body.size <= 2) 200 else if (failure != null) throw failure else 502 })
+            repeat(3) { sender.drain(target) }
+            // Two are taken, and then twice as many are tried again.
+            assertEquals(listOf(8, 4, 2, 4), sizes)
+            assertEquals(6, q.files().size)
+            repeat(4) { sender.drain(target) }
+            assertEquals("all get through", 0, q.files().size)
+        }
+    }
+
+    @Test fun withoutAConnectionTheRequestStaysLarge() {
+        for (failure in listOf(UnknownHostException(), ConnectException())) {
+            val q = filled(8)
+            val sizes = mutableListOf<Int>()
+            var network = false
+            val sender = QueueSender(q, Poster { _, body -> if (!network) throw failure; sizes += body.size; 200 })
+            repeat(5) { sender.drain(target) }
+            network = true
+            assertEquals(8, sender.drain(target).sent)
+            assertEquals(listOf(8), sizes)
+        }
     }
 }

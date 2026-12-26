@@ -2,7 +2,9 @@ package dev.code6x.otelagent.export
 
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
+import java.io.File
 import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -60,8 +62,10 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
 }
 
 /**
- * Sends the queue in order, oldest first. Stops at the first failure, so the order is kept
- * and nothing is lost; the next call tries again.
+ * Sends the queue in order, oldest first. Files that wait go out together: a request is one protobuf
+ * message with a list, so the bodies one after the other are one request with all of their items.
+ *
+ * Stops at the first failure, so the order is kept and nothing is lost; the next call tries again.
  */
 class QueueSender(
     private val queue: FileQueue,
@@ -69,9 +73,13 @@ class QueueSender(
     private val onFailure: (SendFailure) -> Unit = {},
     /** The receiver took a file. */
     private val onSent: () -> Unit = {},
-    /** The receiver answered, and a file left the queue: taken, or dropped as bad. */
+    private val maxJoinedBytes: Int = MAX_JOINED_BYTES,
+    /** The receiver answered, and files left the queue: taken, or one dropped as bad. */
     private val onFileDone: () -> Unit = {},
 ) {
+    /** The most files in the next request: a failure halves it, a good send doubles it. Guarded by [LOCK]. */
+    private var maxFiles = MAX_FILES
+
     /** Set when the service stops: no more files are sent after the one that is on its way. */
     @Volatile var stopped = false
 
@@ -98,22 +106,24 @@ class QueueSender(
         var sent = 0
         var dropped = 0
         var error: String? = null
-        for (f in queue.files()) {
-            if (stopped) break
+        val waiting = ArrayDeque(queue.files())
+        while (!stopped) {
+            val files = mutableListOf<File>()
             val body = try {
-                f.readBytes()
+                join(waiting, files)
             } catch (e: IOException) {
-                // A new reading removed it because the queue is full.
-                if (!f.exists()) continue
                 error = "${e.javaClass.simpleName}: ${e.message}"
                 onFailure(SendFailure.OTHER)
                 break
             }
+            if (files.isEmpty()) break
             val code = try {
                 poster.post(target, body)
             } catch (e: IOException) {
                 error = "${e.javaClass.simpleName}: ${e.message}"
                 onFailure(SendFailure.of(e))
+                // Without a connection nothing was sent. Else it may be too much for a slow network or a proxy.
+                if (e !is UnknownHostException && e !is ConnectException) sendLess(files)
                 break
             } catch (e: RuntimeException) {
                 // For example a header that Java does not take.
@@ -122,16 +132,23 @@ class QueueSender(
             }
             when {
                 code in 200..299 -> {
-                    queue.remove(f)
-                    sent++
+                    files.forEach(queue::remove)
+                    sent += files.size
+                    maxFiles = minOf(maxFiles * 2, MAX_FILES)
                     onSent()
                     onFileDone()
                 }
+                // One of the files is bad, or they are too large together: smaller requests find out.
+                code in DROP_CODES && files.size > 1 -> {
+                    onFailure(SendFailure.of(code))
+                    waiting.addAll(0, files)
+                    sendLess(files)
+                }
                 // The receiver says the body itself is bad and will never take it: drop it, or
                 // it blocks the queue for ever. Any other answer (3xx, 401, 403, 404, 408, 415, 429,
-                // 5xx) may be a passing problem of the receiver or the network: keep the file.
+                // 5xx) may be a passing problem of the receiver or the network: keep the files.
                 code in DROP_CODES -> {
-                    queue.reject(f)
+                    queue.reject(files.single())
                     dropped++
                     error = "HTTP $code, file dropped"
                     onFailure(SendFailure.of(code))
@@ -140,6 +157,7 @@ class QueueSender(
                 else -> {
                     error = "HTTP $code"
                     onFailure(SendFailure.of(code))
+                    sendLess(files)
                     break
                 }
             }
@@ -147,8 +165,41 @@ class QueueSender(
         return SendResult(sent, dropped, queue.files().size, error)
     }
 
+    /** Moves the next files from [waiting] to [files] and returns their bodies, one after the other. */
+    private fun join(waiting: ArrayDeque<File>, files: MutableList<File>): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (waiting.isNotEmpty() && files.size < maxFiles) {
+            val f = waiting.first()
+            if (files.isNotEmpty() && out.size() + f.length() > maxJoinedBytes) break
+            val body = try {
+                f.readBytes()
+            } catch (e: IOException) {
+                if (f.exists()) {
+                    // The files before it go first; then it is the first one.
+                    if (files.isEmpty()) throw e
+                    break
+                }
+                // A new reading removed it because the queue is full.
+                null
+            }
+            waiting.removeFirst()
+            if (body == null) continue
+            files += f
+            out.write(body)
+        }
+        return out.toByteArray()
+    }
+
+    private fun sendLess(files: List<File>) {
+        maxFiles = maxOf(files.size / 2, 1)
+    }
+
     companion object {
         private val LOCK = ReentrantLock()
+
+        /** Many proxies refuse more than 1 MB. A larger file goes alone. */
+        const val MAX_JOINED_BYTES = 512 * 1024
+        private const val MAX_FILES = 1000
 
         /** 400 Bad Request, 413 Content Too Large, 422: this body can never be taken. (415 is about the
          *  endpoint, not one body: every body has the same type, so it is kept.) */
