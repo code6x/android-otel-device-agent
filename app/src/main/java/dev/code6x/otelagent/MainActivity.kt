@@ -78,7 +78,11 @@ class MainActivity : Activity() {
             setOnClickListener { confirmReset() }
         })
         root.addView(configText)
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply {
+            // Android 15 draws the app under the title bar and the system bars: leave space for them.
+            fitsSystemWindows = true
+            addView(root)
+        })
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         handleShare(intent)
     }
