@@ -98,6 +98,9 @@ class QueueTest {
         assertEquals(1, r.sent)
         assertEquals(2, r.left)
         assertEquals(0, sender.drain(target).sent)
+        // The queue of a stopped service may have an old, smaller cap: it must not trim either.
+        q.maxBytes = 1
+        assertEquals(2, sender.drain(target).left)
     }
 
     @Test fun maxAgeDropsOldFiles() {

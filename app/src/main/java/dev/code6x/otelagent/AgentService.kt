@@ -408,15 +408,17 @@ class AgentService : Service() {
 
     private fun drainAll() {
         try {
-            val cfg = loaded.config
-            val r = metricSender.drain(target(cfg.exporter.endpoint, cfg.exporter))
+            val exporter = loaded.config.exporter
+            val r = metricSender.drain(target(exporter.endpoint, exporter))
             if (!r.idle) {
                 AgentState.lastExportMs = System.currentTimeMillis()
                 AgentState.lastExportResult = r.text()
                 Log.i(TAG, "send: ${AgentState.lastExportResult}, ${r.left} files wait")
             }
-            if (cfg.exporter.logsEndpoint.isNotEmpty()) {
-                val l = logSender.drain(target(cfg.exporter.logsEndpoint, cfg.exporter))
+            // Read again: the config may have changed during a slow send of the metrics.
+            val logExporter = loaded.config.exporter
+            if (logExporter.logsEndpoint.isNotEmpty()) {
+                val l = logSender.drain(target(logExporter.logsEndpoint, logExporter))
                 if (!l.idle) {
                     AgentState.lastLogExportMs = System.currentTimeMillis()
                     AgentState.lastLogExportResult = l.text()

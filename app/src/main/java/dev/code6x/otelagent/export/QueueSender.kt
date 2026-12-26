@@ -42,6 +42,8 @@ class QueueSender(private val queue: FileQueue, private val poster: Poster = Htt
     }
 
     private fun drainLocked(target: Target?): SendResult {
+        // Also no trim: the cap here may be older than the one of the new service.
+        if (stopped) return SendResult(0, 0, queue.files().size, null)
         queue.trim()
         if (target == null || target.url.isEmpty()) {
             return SendResult(0, 0, queue.files().size, "no endpoint set")

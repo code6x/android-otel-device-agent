@@ -62,19 +62,20 @@ class FileQueue(
     @Synchronized
     fun trim(): Int {
         var n = 0
+        val cap = maxBytes // one value for both passes; a new config can change it meanwhile
         val files = files().toMutableList()
         val oldest = clock() - maxAgeMs
         val it = files.iterator()
         while (it.hasNext()) {
             val f = it.next()
-            if (timeOf(f) < oldest || f.length() > maxBytes) {
+            if (timeOf(f) < oldest || f.length() > cap) {
                 if (f.delete()) n++
                 it.remove()
             }
         }
         var total = files.sumOf { it.length() }
         for (f in files) {
-            if (total <= maxBytes) break
+            if (total <= cap) break
             total -= f.length()
             if (f.delete()) n++
         }
