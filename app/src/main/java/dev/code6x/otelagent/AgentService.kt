@@ -341,22 +341,27 @@ class AgentService : Service() {
     }
 
     /**
-     * Turns battery save mode on or off. At a change: a log record, and all collectors read in this
-     * tick. The state is kept, so a restart of the app is no change. The lock: as for [checkExits].
+     * Turns battery save mode on or off, or waits with it when the last change was just now. At a change:
+     * a log record, and all collectors read in this tick. The state is kept, so a restart of the app is
+     * no change. The lock: as for [checkExits].
      */
-    private fun checkSave(phone: PhonePower, wall: Long): Unit = synchronized(AgentService) {
+    private fun checkSave(phone: PhonePower, now: Long, wall: Long): Unit = synchronized(AgentService) {
         val cfg = loaded.config.batterySave
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val last = SaveReason.parse(prefs.getString("battery_save", null))
         val (on, change) = BatterySave.check(cfg, phone, last, saveConfig)
         saveConfig = cfg
+        val mayChange = plan.saveMayChange(now, change)
+        if (change != null && !mayChange) {
+            saveReason = last
+            return
+        }
         saveReason = on
         AgentState.batterySave = BatterySave.text(on)
         if (change != null) {
             val l = BatterySave.log(on != null, change, phone.level, wall)
             Log.i(TAG, l.body)
             queueLogs(listOf(l))
-            plan.reset()
             lockForSend()
         }
         // commit, not apply: the process may be killed at any time, and then the record would be sent twice.
@@ -374,9 +379,9 @@ class AgentService : Service() {
         val now = SystemClock.elapsedRealtime()
         val wall = System.currentTimeMillis()
         val phone = BatteryCollector.power(this)
-        checkSave(phone, wall)
+        checkSave(phone, now, wall)
         // Again here: another tick may have released it, or a timer started this one.
-        if (plan.plugWaits) lockForSend()
+        if (plan.waits) lockForSend()
         val wake = effective.wakePolicy.wakes(phone.charging)
         val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
         // Not in a tick after onDestroy: nothing would close the root shell then.
@@ -441,7 +446,7 @@ class AgentService : Service() {
         }
         // Keep the CPU awake for the send too, if this tick came by alarm.
         sends.request(awake = tickLock.isHeld)
-        schedule(plan.nextDelay(now, intervals()), wake || plan.plugWaits)
+        schedule(plan.nextDelay(now, intervals()), wake || plan.waits)
         if (tickLock.isHeld) tickLock.release()
     }
 

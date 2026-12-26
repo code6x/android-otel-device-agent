@@ -8,9 +8,11 @@ class TickPlan {
     private val nextDue = HashMap<String, Long>()
     private var plugDue: Long? = null
     private var plugReadAt: Long? = null
+    private var saveDue: Long? = null
+    private var saveAt: Long? = null
 
-    /** True until the reading of [plugChanged] is made: the CPU must be awake for it and its send. */
-    val plugWaits get() = plugDue != null
+    /** True until what [plugChanged] or [saveMayChange] put off is done: the CPU must be awake for it and its send. */
+    val waits get() = plugDue != null || saveDue != null
 
     /** Forget all due times: every enabled collector reads on the next tick. */
     fun reset() = nextDue.clear()
@@ -21,12 +23,33 @@ class TickPlan {
     }
 
     /**
-     * The charger was connected or taken off: the battery is due at [now], or [PLUG_GAP_MS] after the
+     * The charger was connected or taken off: the battery is due at [now], or [GAP_MS] after the
      * last such reading. So a loose cable gives few readings, and the last state is always read.
      * The normal due times stay: else the battery would for ever be read, and sent, apart from the others.
      */
     fun plugChanged(now: Long) {
-        plugDue = plugReadAt?.let { maxOf(now, it + PLUG_GAP_MS) } ?: now
+        plugDue = plugReadAt?.let { maxOf(now, it + GAP_MS) } ?: now
+    }
+
+    /**
+     * Battery save mode goes on or off for the reason [change] (null: no change). True: do it now, and
+     * all collectors are due. False: not now. All of them read at each such change, so a loose cable
+     * on a low battery must not do it each time: [GAP_MS] after the last change there is a tick that
+     * checks again. A change of the config does not count: a person made it.
+     */
+    fun saveMayChange(now: Long, change: SaveReason?): Boolean {
+        saveDue = null
+        if (change == null) return false
+        if (change != SaveReason.CONFIG) {
+            val next = saveAt?.let { it + GAP_MS }
+            if (next != null && now < next - SLACK_MS) {
+                saveDue = next
+                return false
+            }
+            saveAt = now
+        }
+        reset()
+        return true
     }
 
     /**
@@ -45,15 +68,15 @@ class TickPlan {
         return if (BATTERY in due) due else due + BATTERY
     }
 
-    /** Milliseconds to the next tick, or null when no collector is enabled. */
+    /** Milliseconds to the next tick, or null when there is nothing to do. */
     fun nextDelay(now: Long, intervals: Map<String, Int>): Long? {
-        val times = intervals.keys.map { nextDue[it] ?: now } + listOfNotNull(plugDue.takeIf { BATTERY in intervals })
+        val times = intervals.keys.map { nextDue[it] ?: now } + listOfNotNull(plugDue.takeIf { BATTERY in intervals }, saveDue)
         return times.minOrNull()?.let { maxOf(0L, it - now) }
     }
 
     companion object {
         const val SLACK_MS = 2000L
-        const val PLUG_GAP_MS = 30_000L
+        const val GAP_MS = 30_000L
         private const val BATTERY = "battery"
     }
 }
