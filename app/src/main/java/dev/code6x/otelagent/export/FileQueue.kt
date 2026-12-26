@@ -58,7 +58,7 @@ class FileQueue(
     @Synchronized
     fun sizeBytes(): Long = files().sumOf { it.length() }
 
-    /** Drops files older than the max age, then the oldest files until the queue fits the cap. */
+    /** Drops files older than the max age or larger than the cap, then the oldest files until the queue fits the cap. */
     @Synchronized
     fun trim(): Int {
         var n = 0
@@ -67,7 +67,7 @@ class FileQueue(
         val it = files.iterator()
         while (it.hasNext()) {
             val f = it.next()
-            if (timeOf(f) < oldest) {
+            if (timeOf(f) < oldest || f.length() > maxBytes) {
                 if (f.delete()) n++
                 it.remove()
             }

@@ -116,8 +116,8 @@ Wi-Fi. Android handles attribution on the underlying networks when a VPN is
 active. On Android 8.0 and 8.1 the cellular query needs the SIM's subscriber
 ID, which the agent does not read, so the cellular query returns nothing
 there and only Wi-Fi points are sent. Cellular needs Android 9 or later.
-Without that ID, Android (checked in the source of Android 15) also returns only
-**metered** cellular traffic: bytes on a mobile plan that Android sees as
+Android (checked in the source of Android 15) returns only **metered** cellular
+traffic, with or without that ID: bytes on a mobile plan that Android sees as
 unmetered are not in the points.
 `device.app.network.io` uses the OpenTelemetry direction attribute and
 a custom name because `system.network.io` describes a running interface
@@ -127,7 +127,8 @@ The first poll requests up to 30 days of history by default, starting at the
 first whole window in that range. Set `collectors.app_network.backfill_start`
 to a UTC date (`YYYY-MM-DD`) to start at midnight on that date instead. The
 available history depends on what Android retains. The agent resumes after
-its last queued window on later polls and restarts. The default poll interval
+the last window it handled on later polls and restarts. A window that is larger
+than `buffer.max_bytes` is dropped and counted in `device.agent.queue.dropped`. The default poll interval
 is 3600 seconds. A receiver must accept samples as old as the backfill.
 
 Data cost: one point per app, network, metered state and direction in each
@@ -215,7 +216,7 @@ collector is due).
 | `device.agent.shizuku` | gauge | `1` | `shizuku.state`: `ready`, `not_running`, `no_permission`, `too_old` | Shizuku API (`Shizuku.pingBinder()`, `Shizuku.isPreV11()`, Shizuku permission check). Sent only when a Shizuku collector is on. Not in v0.1.0 | | 1 for the current Shizuku state, 0 for the others |
 | `device.agent.start_time` | gauge | `s` | none | Start time of the app process (the app's own clock) | | Start time of the app process, Unix seconds. A new value means a new process |
 | `device.agent.queue.size` | gauge | `By` | none | Size of the disk queue for metrics (the app's own queue) | | Bytes waiting in the metrics queue (log records are not counted) |
-| `device.agent.queue.dropped` | gauge | `{file}` | none | Counter of the app's two disk queues (metrics and logs) | | Queue files dropped since the process started, both queues together: by the size cap, by max age, or (not in v0.1.0) because the receiver refused them (HTTP 400, 413 or 422) |
+| `device.agent.queue.dropped` | gauge | `{file}` | none | Counter of the app's two disk queues (metrics and logs) | | Queue files dropped since the service started, both queues together: by the size cap, by max age, or (not in v0.1.0) because the receiver refused them (HTTP 400, 413 or 422) |
 | `device.agent.wake` | gauge | `1` | none | `wake_policy` from the config, and `BatteryManager.EXTRA_PLUGGED` for `when_charging` | | 1 when the timer wakes the CPU for readings |
 
 ## Log records

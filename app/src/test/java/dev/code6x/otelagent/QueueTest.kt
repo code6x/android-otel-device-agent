@@ -3,6 +3,7 @@ package dev.code6x.otelagent
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.Poster
 import dev.code6x.otelagent.export.QueueSender
+import dev.code6x.otelagent.export.SendResult
 import dev.code6x.otelagent.export.Target
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -14,7 +15,6 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class QueueTest {
@@ -55,26 +55,49 @@ class QueueTest {
         q.add(ByteArray(251) { 2 })
         assertEquals(listOf<Byte>(1), q.files().map { it.readBytes()[0] })
         assertEquals(1, q.dropped)
+        // The same when a new config makes the cap smaller than a file that waits.
+        now += 1000
+        q.add(ByteArray(120) { 3 })
+        now += 1000
+        q.add(ByteArray(10) { 4 })
+        q.maxBytes = 115
+        assertEquals(1, q.trim())
+        assertEquals(listOf<Byte>(1, 4), q.files().map { it.readBytes()[0] })
     }
 
-    @Test fun twoSendersOfOneFolderDoNotSendAFileTwice() {
+    @Test(timeout = 10_000) fun aSecondSenderDoesNotSendOrWaitWhileOneSends() {
         // Stop and Start during a slow send: the old and the new service have their own objects.
         val dir = tmp.newFolder()
-        fun sender(poster: Poster) = QueueSender(FileQueue(dir, 1000, 3_600_000) { now }, poster)
-        FileQueue(dir, 1000, 3_600_000) { now }.add(byteArrayOf(1))
-        val posts = AtomicInteger()
+        fun newQueue() = FileQueue(dir, 1000, 3_600_000) { now }
+        newQueue().add(byteArrayOf(1))
         val inPost = CountDownLatch(1)
         val answer = CountDownLatch(1)
+        var oldResult: SendResult? = null
         val old = thread {
-            sender { _, _ -> posts.incrementAndGet(); inPost.countDown(); answer.await(); 200 }.drain(target)
+            oldResult = QueueSender(newQueue(), Poster { _, _ -> inPost.countDown(); answer.await(); 200 }).drain(target)
         }
-        inPost.await()
-        val new = thread { sender { _, _ -> posts.incrementAndGet(); 200 }.drain(target) }
-        new.join(300) // without a common lock it has sent the file by now
-        answer.countDown()
+        try {
+            inPost.await()
+            var posts = 0
+            val r = QueueSender(newQueue(), Poster { _, _ -> posts++; 200 }).drain(target)
+            assertEquals(0, posts)
+            assertEquals(1, r.left)
+        } finally {
+            answer.countDown()
+        }
         old.join()
-        new.join()
-        assertEquals(1, posts.get())
+        assertEquals(1, oldResult!!.sent)
+    }
+
+    @Test fun aStoppedSenderSendsNoMoreFiles() {
+        val q = queue()
+        repeat(3) { q.add(byteArrayOf(it.toByte())) }
+        lateinit var sender: QueueSender
+        sender = QueueSender(q, Poster { _, _ -> sender.stopped = true; 200 })
+        val r = sender.drain(target)
+        assertEquals(1, r.sent)
+        assertEquals(2, r.left)
+        assertEquals(0, sender.drain(target).sent)
     }
 
     @Test fun maxAgeDropsOldFiles() {

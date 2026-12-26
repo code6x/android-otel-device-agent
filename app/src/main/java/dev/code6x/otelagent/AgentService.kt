@@ -149,6 +149,8 @@ class AgentService : Service() {
         Log.w(TAG, "service destroyed")
         destroyed = true
         instance = null
+        metricSender.stopped = true
+        logSender.stopped = true
         cancelAlarm()
         handler.removeCallbacksAndMessages(null)
         // On the tick thread, after an updateOpamp() that may still run there.
@@ -362,8 +364,8 @@ class AgentService : Service() {
             val attrs = mutableMapOf("device.boot.time" to now.bootTimeS.toString())
             now.bootCount?.let { attrs["device.boot.count"] = it.toString() }
             try {
-                logQueue.add(encoder.log("device.boot", "device boot", attrs, now.bootTimeS * 1000, System.currentTimeMillis()))
-                Log.i(TAG, "boot record queued (boot count ${now.bootCount})")
+                val f = logQueue.add(encoder.log("device.boot", "device boot", attrs, now.bootTimeS * 1000, System.currentTimeMillis()))
+                Log.i(TAG, "boot record ${if (f == null) "dropped, too large" else "queued"} (boot count ${now.bootCount})")
             } catch (e: Exception) {
                 Log.e(TAG, "boot record not queued", e)
             }
@@ -378,8 +380,8 @@ class AgentService : Service() {
         if (logs.isEmpty() || loaded.config.exporter.logsEndpoint.isEmpty()) return
         for (l in logs) {
             try {
-                logQueue.add(encoder.log(l.event, l.body, l.attributes, l.timeMs, System.currentTimeMillis()))
-                Log.i(TAG, "log record queued: ${l.event}")
+                val f = logQueue.add(encoder.log(l.event, l.body, l.attributes, l.timeMs, System.currentTimeMillis()))
+                Log.i(TAG, "log record ${if (f == null) "dropped, too large" else "queued"}: ${l.event}")
             } catch (e: Exception) {
                 Log.e(TAG, "log record ${l.event} not queued", e)
             }
