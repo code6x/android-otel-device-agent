@@ -77,8 +77,8 @@ kotlin {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // All OpenTelemetry core artifacts are held at one version (the spike: mixed versions
-    // crashed at start). 1.66.0 is the version opentelemetry-android 1.8.1 is built on.
-    implementation(enforcedPlatform("io.opentelemetry:opentelemetry-bom:1.66.0"))
+    // crashed at start). Update them by hand: docs/release.md.
+    implementation(enforcedPlatform("io.opentelemetry:opentelemetry-bom:1.69.1"))
     implementation("io.opentelemetry:opentelemetry-sdk-metrics")
     implementation("io.opentelemetry:opentelemetry-sdk-logs")
     // The OTLP protobuf marshalers, for the own file queue.
