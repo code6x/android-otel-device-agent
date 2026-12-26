@@ -10,6 +10,8 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.GZIPOutputStream
 import javax.net.ssl.SSLException
@@ -69,7 +71,7 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
  */
 class QueueSender(
     private val queue: FileQueue,
-    private val poster: Poster = HttpPoster,
+    private val poster: Poster = HttpPoster(),
     private val onFailure: (SendFailure) -> Unit = {},
     /** The receiver took a file. */
     private val onSent: () -> Unit = {},
@@ -202,8 +204,7 @@ class QueueSender(
     companion object {
         private val LOCK = ReentrantLock()
 
-        /** Small enough for a slow mobile network in one time-out, and for the send buffer of the phone: Android
-         *  has no time-out while it writes. A larger file goes alone. */
+        /** Small enough for a slow mobile network in one time-out. A larger file goes alone. */
         const val MAX_JOINED_BYTES = 128 * 1024
         private const val MAX_FILES = 1000
         private const val GOOD_SENDS = 4
@@ -214,9 +215,16 @@ class QueueSender(
     }
 }
 
-object HttpPoster : Poster {
+/**
+ * Once it is connected, a post always ends. Android has a time limit for connecting and for each read, but
+ * none for writing (a receiver that stops reading) and none for an answer that never ends. So each part of
+ * the body, and the answer, may take [stallMs] (or the time-out of the config, when that is longer). It is a
+ * limit for one step and not for the whole send: a slow network that still moves is not cut off.
+ */
+class HttpPoster(private val stallMs: Long = STALL_MS) : Poster {
     override fun post(target: Target, body: ByteArray): Int {
         val c = URL(target.url).openConnection() as HttpURLConnection
+        val limit = StepLimit(maxOf(stallMs, target.timeoutSeconds * 1000L), c)
         try {
             c.requestMethod = "POST"
             // A redirect would turn the POST into a GET without the body (a captive portal
@@ -232,11 +240,23 @@ object HttpPoster : Poster {
             val sent = if (target.gzip) gzip(body) else body
             if (target.gzip) c.setRequestProperty("Content-Encoding", "gzip")
             c.setFixedLengthStreamingMode(sent.size)
-            c.outputStream.use { it.write(sent) }
-            val code = c.responseCode
+            c.outputStream.use { out ->
+                for (from in sent.indices step PART_BYTES) {
+                    limit.step {
+                        out.write(sent, from, minOf(PART_BYTES, sent.size - from))
+                        out.flush()
+                    }
+                }
+            }
+            val code = limit.step { c.responseCode }
             // Read the answer so the connection can be reused.
             try {
-                (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes() }
+                limit.step {
+                    (if (code >= 400) c.errorStream else c.inputStream)?.use {
+                        val b = ByteArray(PART_BYTES)
+                        while (it.read(b) >= 0) Unit
+                    }
+                }
             } catch (_: IOException) {
             }
             return code
@@ -249,5 +269,40 @@ object HttpPoster : Poster {
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(body) }
         return out.toByteArray()
+    }
+
+    /** Closes the connection from another thread when a step takes longer than [ms]: this ends the step. */
+    private class StepLimit(private val ms: Long, private val connection: HttpURLConnection) {
+        @Volatile private var over = false
+
+        fun <T> step(run: () -> T): T {
+            val end = TIMER.schedule({
+                over = true
+                connection.disconnect()
+            }, ms, TimeUnit.MILLISECONDS)
+            try {
+                val result = run()
+                // Java can take an answer that was cut off here for a whole one.
+                if (!over) return result
+            } catch (e: Exception) {
+                if (!over) throw e
+            } finally {
+                end.cancel(false)
+            }
+            // The error of a closed connection would look like a lost network.
+            throw SocketTimeoutException("no progress for ${ms / 1000} s")
+        }
+    }
+
+    private companion object {
+        /**
+         * Long: with a large send buffer, a slow network can need this until there is place for the next part.
+         * But shorter than the minute of [SendLock]: on a phone that then sleeps, this time stands still too.
+         */
+        const val STALL_MS = 45_000L
+        const val PART_BYTES = 8192
+
+        val TIMER = ScheduledThreadPoolExecutor(1) { Thread(it, "agent-send-limit").apply { isDaemon = true } }
+            .apply { removeOnCancelPolicy = true }
     }
 }

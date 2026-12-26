@@ -315,7 +315,7 @@ default. Example (all keys):
 | `exporter.logs_endpoint` | empty | Full URL of the OTLP/HTTP **logs** endpoint, for the log records. Empty: no log records |
 | `exporter.protocol` | `http/protobuf` | The only value supported now |
 | `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values. A value must not have control characters (a tab is allowed). They belong to the server they were set for: see [Remote config](#remote-config) |
-| `exporter.timeout` | `10` | Seconds, 1–300. Better not above 60: the app keeps the CPU awake for a minute at most, so on a phone that sleeps a longer timeout can end much later, and the readings wait |
+| `exporter.timeout` | `10` | Seconds, 1–300, for connecting and for waiting for the answer. A send that makes no progress for 45 seconds (or for this time, when it is longer) ends too, for example when the receiver stops reading. Better not above 60: the app keeps the CPU awake for a minute at most, so on a phone that sleeps a longer timeout can end much later, and the readings wait |
 | `exporter.compression` | `none` | `none` or `gzip`, for metrics and logs. `gzip` sends less data (useful on a metered network); the receiver must accept `Content-Encoding: gzip`. Try it first: a receiver that cannot read it may answer 400, and the app then drops that data. It also holds for data that already waits in the queue |
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
