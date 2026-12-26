@@ -3,6 +3,7 @@ package dev.code6x.otelagent.export
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.locks.ReentrantLock
 
 /** Where and how to send. */
 data class Target(val url: String, val headers: Map<String, String>, val timeoutSeconds: Int)
@@ -24,8 +25,25 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
  * and nothing is lost; the next call tries again.
  */
 class QueueSender(private val queue: FileQueue, private val poster: Poster = HttpPoster) {
-    @Synchronized
+    /** Set when the service stops: no more files are sent after the one that is on its way. */
+    @Volatile var stopped = false
+
+    /**
+     * One drain at a time in the process: after Stop and Start, an old send may still run on the
+     * same files. Then this one does nothing and does not wait; the next call tries again.
+     */
     fun drain(target: Target?): SendResult {
+        if (!LOCK.tryLock()) return SendResult(0, 0, queue.files().size, null)
+        try {
+            return drainLocked(target)
+        } finally {
+            LOCK.unlock()
+        }
+    }
+
+    private fun drainLocked(target: Target?): SendResult {
+        // Also no trim: the cap here may be older than the one of the new service.
+        if (stopped) return SendResult(0, 0, queue.files().size, null)
         queue.trim()
         if (target == null || target.url.isEmpty()) {
             return SendResult(0, 0, queue.files().size, "no endpoint set")
@@ -34,6 +52,7 @@ class QueueSender(private val queue: FileQueue, private val poster: Poster = Htt
         var dropped = 0
         var error: String? = null
         for (f in queue.files()) {
+            if (stopped) break
             val code = try {
                 poster.post(target, f.readBytes())
             } catch (e: IOException) {
@@ -63,6 +82,8 @@ class QueueSender(private val queue: FileQueue, private val poster: Poster = Htt
     }
 
     companion object {
+        private val LOCK = ReentrantLock()
+
         /** 400 Bad Request, 413 Content Too Large, 422: this body can never be taken. (415 is about the
          *  endpoint, not one body: every body has the same type, so it is kept.) */
         val DROP_CODES = setOf(400, 413, 422)

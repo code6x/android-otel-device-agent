@@ -14,7 +14,7 @@ class FileQueue(
     @Volatile var maxAgeMs: Long,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    /** Files dropped by the cap, by the age limit or by [reject] since this object was made. */
+    /** Files dropped by the cap, by the age limit, by [add] or by [reject] since this object was made. */
     @Volatile var dropped: Long = 0
         private set
 
@@ -24,8 +24,16 @@ class FileQueue(
         dir.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
     }
 
+    /**
+     * Adds a body as the newest file. A body larger than the whole cap can never be kept: it is
+     * counted as dropped (null), and the files that wait stay.
+     */
     @Synchronized
-    fun add(body: ByteArray, suffix: String = ""): File {
+    fun add(body: ByteArray, suffix: String = ""): File? {
+        if (body.size > maxBytes) {
+            dropped++
+            return null
+        }
         val now = clock()
         val prefix = String.format(java.util.Locale.ROOT, "%013d-", now)
         val lastSequence = dir.list()?.asSequence()?.filter { it.startsWith(prefix) }
@@ -50,23 +58,24 @@ class FileQueue(
     @Synchronized
     fun sizeBytes(): Long = files().sumOf { it.length() }
 
-    /** Drops files older than the max age, then the oldest files until the queue fits the cap. */
+    /** Drops files older than the max age or larger than the cap, then the oldest files until the queue fits the cap. */
     @Synchronized
     fun trim(): Int {
         var n = 0
+        val cap = maxBytes // one value for both passes; a new config can change it meanwhile
         val files = files().toMutableList()
         val oldest = clock() - maxAgeMs
         val it = files.iterator()
         while (it.hasNext()) {
             val f = it.next()
-            if (timeOf(f) < oldest) {
+            if (timeOf(f) < oldest || f.length() > cap) {
                 if (f.delete()) n++
                 it.remove()
             }
         }
         var total = files.sumOf { it.length() }
         for (f in files) {
-            if (total <= maxBytes) break
+            if (total <= cap) break
             total -= f.length()
             if (f.delete()) n++
         }
