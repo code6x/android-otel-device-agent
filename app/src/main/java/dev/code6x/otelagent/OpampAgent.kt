@@ -86,7 +86,7 @@ class OpampAgent(
     /** After [stop], a last answer of this server can still come. The next client may already run. */
     @Volatile private var stopped = false
 
-    /** Held to handle an offer and to report the saved config, so an old status never replaces a newer one. */
+    /** Held to handle an offer and to report the saved config, so an old status or text never replaces a newer one. */
     private val lock = Any()
 
     fun stop() {
@@ -106,10 +106,7 @@ class OpampAgent(
      * hash any more, so the server offers it again.
      */
     fun configChanged() {
-        synchronized(lock) {
-            reportSaved(client ?: return)
-            if (AgentState.opampStatus.startsWith("connected")) AgentState.opampStatus = "connected$configText"
-        }
+        reportSaved(client ?: return)
         effective.notifyUpdate()
     }
 
@@ -121,6 +118,8 @@ class OpampAgent(
         val hash = store.opampHash(endpoint)
         lastSeen = hash
         configText = if (hash.isEmpty()) "" else "; config $hash applied"
+        // Over WebSocket the client may be connected already.
+        if (AgentState.opampStatus.startsWith("connected")) AgentState.opampStatus = "connected$configText"
         client.setRemoteConfigStatus(savedStatus(hash))
         hash
     }
@@ -146,9 +145,8 @@ class OpampAgent(
 
     private inner class Callbacks : OpampClient.Callbacks {
         override fun onConnect(client: OpampClient) {
-            if (stopped) return
             // Over HTTP this comes with every answer.
-            AgentState.opampStatus = "connected$configText"
+            synchronized(lock) { if (stopped) return else AgentState.opampStatus = "connected$configText" }
             Log.i(TAG, "OpAMP connected")
         }
 
@@ -187,6 +185,8 @@ class OpampAgent(
                     } catch (e: Exception) {
                         lastSeen = "" // try again with the next offer
                         client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, "not saved: ${e.message}"))
+                        configText = "; config $hash not saved: ${e.message}"
+                        AgentState.opampStatus = "connected$configText"
                         Log.e(TAG, "OpAMP config not saved, hash $hash", e)
                         return
                     }
