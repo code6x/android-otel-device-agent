@@ -1211,6 +1211,252 @@
       },
       "interval": "1m",
       "id": 17
+    },
+    {
+      "type": "row",
+      "title": "Location (when the collector is on)",
+      "collapsed": true,
+      "panels": [
+        {
+          "type": "geomap",
+          "title": "Newest position",
+          "description": "The newest position of each device in the 3 days before the end of the time range. Point at a device to see when it was measured. Your browser loads the map from a map server on the internet.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 52,
+            "w": 24,
+            "h": 14
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "refId": "A",
+              "expr": "last_over_time((max by (\"device.id\") ({\"device.location.latitude\", \"device.id\"=~\"$device\"}))[3d:1m])",
+              "format": "table",
+              "instant": true,
+              "range": false
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "refId": "B",
+              "expr": "last_over_time((max by (\"device.id\") ({\"device.location.longitude\", \"device.id\"=~\"$device\"}))[3d:1m])",
+              "format": "table",
+              "instant": true,
+              "range": false
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "refId": "C",
+              "expr": "1000 * last_over_time((max by (\"device.id\") ({\"device.location.time\", \"device.id\"=~\"$device\"}))[3d:1m])",
+              "format": "table",
+              "instant": true,
+              "range": false
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "refId": "D",
+              "expr": "last_over_time((max by (\"device.id\") ({\"device.location.accuracy\", \"device.id\"=~\"$device\"}))[3d:1m])",
+              "format": "table",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Latitude"
+                },
+                "properties": [
+                  {
+                    "id": "decimals",
+                    "value": 5
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Longitude"
+                },
+                "properties": [
+                  {
+                    "id": "decimals",
+                    "value": 5
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Measured"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "dateTimeFromNow"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Accuracy"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "lengthm"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "view": {
+              "id": "fit",
+              "allLayers": true,
+              "lat": 0,
+              "lon": 0,
+              "zoom": 15,
+              "padding": 15
+            },
+            "basemap": {
+              "type": "default",
+              "name": "Map",
+              "config": {}
+            },
+            "layers": [
+              {
+                "type": "markers",
+                "name": "Devices",
+                "tooltip": true,
+                "location": {
+                  "mode": "coords",
+                  "latitude": "Latitude",
+                  "longitude": "Longitude"
+                },
+                "config": {
+                  "showLegend": false,
+                  "style": {
+                    "color": {
+                      "fixed": "blue"
+                    },
+                    "opacity": 0.9,
+                    "size": {
+                      "fixed": 7,
+                      "min": 2,
+                      "max": 15
+                    },
+                    "symbol": {
+                      "mode": "fixed",
+                      "fixed": "img/icons/marker/circle.svg"
+                    },
+                    "text": {
+                      "mode": "field",
+                      "field": "Device",
+                      "fixed": ""
+                    },
+                    "textConfig": {
+                      "fontSize": 13,
+                      "offsetX": 0,
+                      "offsetY": -16,
+                      "textAlign": "center",
+                      "textBaseline": "middle"
+                    }
+                  }
+                }
+              }
+            ],
+            "controls": {
+              "showZoom": true,
+              "mouseWheelZoom": false,
+              "showAttribution": true,
+              "showScale": true
+            },
+            "tooltip": {
+              "mode": "details"
+            }
+          },
+          "transformations": [
+            {
+              "id": "joinByField",
+              "options": {
+                "byField": "device.id",
+                "mode": "outer"
+              }
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "device.id",
+                    "Value #A",
+                    "Value #B",
+                    "Value #C",
+                    "Value #D"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "indexByName": {
+                  "device.id": 0,
+                  "Value #A": 1,
+                  "Value #B": 2,
+                  "Value #C": 3,
+                  "Value #D": 4
+                },
+                "renameByName": {
+                  "device.id": "Device",
+                  "Value #A": "Latitude",
+                  "Value #B": "Longitude",
+                  "Value #C": "Measured",
+                  "Value #D": "Accuracy"
+                }
+              }
+            }
+          ],
+          "id": 19
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 24,
+        "h": 1
+      },
+      "id": 18
     }
   ]
 }
