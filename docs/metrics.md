@@ -250,7 +250,10 @@ crashes, hangs or is stopped by the phone.
 | `device.app.exits` | counter | `{exit}` | `app.package`: the package name from the config; `device.app.exit.reason`: the same names as `device.agent.exit.reason` in [Log records](#log-records) | Shell command `dumpsys activity exit-info` | 11 (API 30) | How often a process of the app ended, by reason, since the first reading with this package. The reasons `crash`, `crash_native`, `anr` (not responding) and `low_memory` are always sent, also as 0; the others from their first end on |
 
 - A process counts for the package in its name (`package` or `package:name`).
+  Some apps have a process with another name: put that name in the list too.
   Android runs a part of a web view in a process of the web view's own package.
+- Android can note one crash twice: when it shows "App keeps stopping", and when
+  that dialog closes. The app counts it once.
 - Android keeps the last 16 ends of an app. When more happen between two
   readings, the older ones are not counted.
 - An end while Shizuku or root is not ready, or while this app does not run, is

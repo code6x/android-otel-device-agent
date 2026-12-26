@@ -1,14 +1,14 @@
 package dev.code6x.otelagent.collect
 
-import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Resources
 import android.os.Build
-import java.text.ParsePosition
-import java.text.SimpleDateFormat
+import java.io.IOException
+import java.text.ParseException
 import java.util.Locale
-import java.util.TimeZone
 
 /** One end of a process of a listed app. */
-data class AppEnd(val pkg: String, val process: String, val subreason: String, val exit: AppExit)
+data class AppEnd(val pkg: String, val process: String, val pid: Int, val subreason: String, val exit: AppExit)
 
 /**
  * How often and why each configured app ended (`dumpsys activity exit-info`, Android 11+): a counter
@@ -16,8 +16,10 @@ data class AppEnd(val pkg: String, val process: String, val subreason: String, v
  * in one interval some are not seen.
  */
 class AppExitsCollector(
-    private val context: Context,
+    private val prefs: SharedPreferences,
     private val shell: Shell,
+    private val sdk: Int = Build.VERSION.SDK_INT,
+    private val clock: () -> (String) -> Long? = ::systemClock,
     private val packages: () -> List<String>,
 ) : Collector {
     override val name = NAME
@@ -25,9 +27,8 @@ class AppExitsCollector(
 
     override fun collect(): List<Reading> {
         val pkgs = packages().distinct()
-        if (pkgs.isEmpty() || Build.VERSION.SDK_INT < 30) return emptyList()
-        val ends = shell.read(ShellCommand.EXIT_INFO) { parse(it, pkgs.toSet(), TimeZone.getDefault()) }
-        val prefs = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        if (pkgs.isEmpty() || sdk < 30) return emptyList()
+        val ends = shell.read(ShellCommand.EXIT_INFO) { parse(it, pkgs.toSet(), clock()) }
         val now = System.currentTimeMillis()
         val newLogs = mutableListOf<LogEntry>()
         val edit = prefs.edit()
@@ -42,7 +43,7 @@ class AppExitsCollector(
             newLogs += new.map(::log)
             readings(pkg, state)
         }
-        // commit, not apply: the process may be killed at any time, and then an end would count twice.
+        // commit, not apply: the process may be killed at any time, and then a log record would be sent twice.
         if (changed) edit.commit()
         logs = newLogs
         return readings
@@ -50,22 +51,28 @@ class AppExitsCollector(
 
     override fun takeLogs(): List<LogEntry> = logs.also { logs = emptyList() }
 
+    /** An end that was seen before. */
+    data class Seen(val pid: Int, val timeMs: Long)
+
     /**
-     * What is kept for an app: the counters since [startMs], and the times of the ends seen before.
-     * Not only the newest time: after the clock was set back, an end would count again or not at all.
+     * What is kept for an app: the counters since [startMs], and the ends seen before. Not only the
+     * newest time: after the clock was set back, an end would count again or not at all.
      */
-    data class State(val startMs: Long, val counts: Map<String, Int>, val seen: List<Long>) {
-        fun text(): String =
-            listOf("$startMs", counts.entries.joinToString(",") { "${it.key}=${it.value}" }, seen.joinToString(",")).joinToString(";")
+    data class State(val startMs: Long, val counts: Map<String, Int>, val seen: List<Seen>) {
+        fun text(): String = listOf(
+            "$startMs",
+            counts.entries.joinToString(",") { "${it.key}=${it.value}" },
+            seen.joinToString(",") { "${it.pid}=${it.timeMs}" },
+        ).joinToString(";")
 
         companion object {
             fun parse(text: String?): State? {
                 val (start, counts, seen) = text?.split(';')?.takeIf { it.size == 3 } ?: return null
-                fun items(s: String) = s.split(',').filter { it.isNotEmpty() }
+                fun items(s: String) = s.split(',').filter { it.isNotEmpty() }.map { it.substringBefore('=') to it.substringAfter('=') }
                 return State(
                     start.toLong(),
-                    items(counts).associate { it.substringBefore('=') to it.substringAfter('=').toInt() },
-                    items(seen).map { it.toLong() },
+                    items(counts).associate { it.first to it.second.toInt() },
+                    items(seen).map { Seen(it.first.toInt(), it.second.toLong()) },
                 )
             }
         }
@@ -77,20 +84,36 @@ class AppExitsCollector(
         /** These are sent as 0 too, so an alert sees the first one as a change. */
         private val ALWAYS = listOf("crash", "crash_native", "anr", "low_memory")
 
-        /** Times kept of ends that Android does not list any more, or not for now (soon after a boot). */
+        /** Ends kept that Android does not list any more. */
         private const val KEEP = 50
+
+        /**
+         * Android notes a crash when it shows "App keeps stopping", and again when that dialog closes
+         * (by itself after 5 minutes): with a new time in the same record, or in a second one. So the
+         * same process id within this time is the same end.
+         */
+        private const val SAME_END_MS = 10 * 60_000L
 
         /**
          * The new state and the ends that are new. The first time ([old] is null) all ends that Android
          * still has are new, but only later ones are counted: the counter starts now.
          */
         fun update(old: State?, ends: List<AppEnd>, nowMs: Long): Pair<State, List<AppEnd>> {
-            val seen = old?.seen.orEmpty()
-            val new = ends.filter { it.exit.timeMs !in seen }.sortedBy { it.exit.timeMs }
+            val seen = old?.seen.orEmpty().toMutableList()
             val counts = old?.counts.orEmpty().toMutableMap()
-            if (old != null) for (e in new) counts.merge(ExitReasons.reasonName(e.exit.reason), 1, Int::plus)
-            val listed = ends.map { it.exit.timeMs }.distinct().sorted()
-            return State(old?.startMs ?: nowMs, counts, (seen - listed.toSet()).takeLast(KEEP) + listed) to new
+            val new = mutableListOf<AppEnd>()
+            for (e in ends.sortedBy { it.exit.timeMs }) {
+                val known = seen.any { it.pid == e.pid && kotlin.math.abs(it.timeMs - e.exit.timeMs) <= SAME_END_MS }
+                val s = Seen(e.pid, e.exit.timeMs)
+                if (s !in seen) seen += s
+                if (known) continue
+                new += e
+                if (old != null) counts.merge(ExitReasons.reasonName(e.exit.reason), 1, Int::plus)
+            }
+            val listed = ends.map { Seen(it.pid, it.exit.timeMs) }.toSet()
+            // Not later than now: the clock may have been ahead at the first reading.
+            val start = minOf(old?.startMs ?: nowMs, nowMs)
+            return State(start, counts, seen.filter { it !in listed }.takeLast(KEEP) + seen.filter { it in listed }) to new
         }
 
         fun readings(pkg: String, state: State): List<Reading> = (ALWAYS + state.counts.keys).distinct().map {
@@ -113,22 +136,43 @@ class AppExitsCollector(
             return LogEntry("device.app.exit", "app ${e.pkg} ended: $reason", attrs, e.exit.timeMs)
         }
 
+        /**
+         * Reads a time as the system prints it: in the language of the phone, for example with Persian
+         * digits. With the class that the system uses, so another calendar is no problem either.
+         */
+        fun systemClock(): (String) -> Long? {
+            val format = android.icu.text.SimpleDateFormat(TIME_FORMAT, Resources.getSystem().configuration.locales[0])
+            return { text ->
+                try {
+                    format.parse(text)?.time
+                } catch (_: ParseException) {
+                    null
+                }
+            }
+        }
+
+        const val TIME_FORMAT = "yyyy-MM-dd HH:mm:ss.SSS"
+        private const val HEADER = "ACTIVITY MANAGER PROCESS EXIT INFO"
+
         /** One field: `name=value`, or `name=value (TEXT)`. Only the timestamp has a space in its value. */
-        private val FIELD = Regex("""(\w+)=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}|\S+)(?: \(([^)]*)\))?""")
-        private val LINES = listOf("timestamp=", "process=", "reason=", "subreason=", "status=", "importance=")
+        private val FIELD = Regex("""(\w+)=((?<=timestamp=)\S+ \S+|\S+)(?: \(([^)]*)\))?""")
+        private val LINES = listOf("timestamp=", "pid=", "process=", "reason=", "subreason=", "status=", "importance=")
 
         /**
          * The ends of the processes `package` and `package:name` of [packages]. Android 11 and 12 print
          * each field on its own line, later versions print some together. Only numbers and Android's own
          * names for a reason: the description can name other apps, so it is not read.
+         * Throws when the output is not complete: old ends would count as new at the next reading.
          */
-        fun parse(lines: Sequence<String>, packages: Set<String>, zone: TimeZone): List<AppEnd> {
-            val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).apply { timeZone = zone }
+        fun parse(lines: Sequence<String>, packages: Set<String>, time: (String) -> Long?): List<AppEnd> {
             // One end can be listed under two packages: an app, and one that loads its code.
             val out = linkedSetOf<AppEnd>()
             val fields = mutableMapOf<String, String>()
+            var header = false
             for (raw in lines) {
                 val line = raw.trim()
+                if (line.startsWith(HEADER)) header = true
+                if (line.startsWith("*** SERVICE") && "DUMP TIMEOUT" in line) throw IOException("the output is cut")
                 if (line.startsWith("ApplicationExitInfo #")) fields.clear()
                 if (LINES.none { line.startsWith(it) }) continue
                 for (m in FIELD.findAll(line.substringBefore(" description="))) {
@@ -137,19 +181,23 @@ class AppExitsCollector(
                 }
                 // The last one that is needed.
                 val importance = fields["importance"]?.toIntOrNull() ?: continue
-                end(fields, importance, format)?.let { if (it.pkg in packages) out += it }
+                if (fields["process"]?.substringBefore(':') in packages) end(fields, importance, time)?.let { out += it }
                 fields.clear()
             }
+            if (!header) throw IOException("no \"$HEADER\" in the output")
             return out.toList()
         }
 
-        private fun end(f: Map<String, String>, importance: Int, format: SimpleDateFormat): AppEnd? {
+        private fun end(f: Map<String, String>, importance: Int, time: (String) -> Long?): AppEnd? {
             val process = f["process"] ?: return null
-            val time = f["timestamp"]?.let { format.parse(it, ParsePosition(0)) }?.time ?: return null
-            val exit = AppExit(time, f["reason"]?.toIntOrNull() ?: 0, importance, f["status"]?.toIntOrNull() ?: 0)
+            val pid = f["pid"]?.toIntOrNull() ?: return null
+            val exit = AppExit(
+                f["timestamp"]?.let(time) ?: return null,
+                f["reason"]?.toIntOrNull() ?: 0, importance, f["status"]?.toIntOrNull() ?: 0,
+            )
             // Android 11 has none.
             val subreason = f["subreason"].orEmpty().lowercase(Locale.ROOT).replace(' ', '_').ifEmpty { "unknown" }
-            return AppEnd(process.substringBefore(':'), process, subreason, exit)
+            return AppEnd(process.substringBefore(':'), process, pid, subreason, exit)
         }
     }
 }
