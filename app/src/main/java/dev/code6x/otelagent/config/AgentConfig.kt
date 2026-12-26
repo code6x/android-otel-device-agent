@@ -22,6 +22,17 @@ enum class WakePolicy(val key: String) {
     }
 }
 
+/** How the body of a request is compressed. The names are the ones of OpenTelemetry. */
+enum class Compression(val key: String) {
+    NONE("none"),
+    GZIP("gzip"),
+    ;
+
+    companion object {
+        fun parse(key: String): Compression? = entries.firstOrNull { it.key == key }
+    }
+}
+
 /** Unit of the raw BATTERY_PROPERTY_CURRENT_NOW value. Android says µA; some phones give mA. */
 enum class CurrentUnit(val key: String) {
     AUTO("auto"),
@@ -42,6 +53,7 @@ data class ExporterConfig(
     val protocol: String,
     val headers: Map<String, String>,
     val timeoutSeconds: Int,
+    val compression: Compression = Compression.NONE,
 )
 
 data class CollectorConfig(val enabled: Boolean, val intervalSeconds: Int)

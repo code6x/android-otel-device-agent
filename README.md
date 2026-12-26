@@ -250,7 +250,8 @@ default. Example (all keys):
     "logs_endpoint": "https://otlp.example.com/v1/logs",
     "protocol": "http/protobuf",
     "headers": { "Authorization": "Bearer REPLACE_ME" },
-    "timeout": 10
+    "timeout": 10,
+    "compression": "none"
   },
   "resource": {
     "device.id": "tablet-1",
@@ -285,6 +286,7 @@ default. Example (all keys):
 | `exporter.protocol` | `http/protobuf` | The only value supported now |
 | `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values. A value must not have control characters (a tab is allowed). They belong to the server they were set for: see [Remote config](#remote-config) |
 | `exporter.timeout` | `10` | Seconds, 1–300 |
+| `exporter.compression` | `none` | `none` or `gzip`, for metrics and logs. `gzip` sends less data (useful on a metered network); the receiver must accept `Content-Encoding: gzip`. Try it first: a receiver that cannot read it may answer 400, and the app then drops that data. It also holds for data that already waits in the queue |
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
@@ -300,8 +302,8 @@ default. Example (all keys):
 | `opamp.enabled` | `true` | `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
 | `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
 
-A wrong value (a bad type, a number out of range, an unknown `wake_policy`
-or `current_unit`, or an invalid `backfill_start` date)
+A wrong value (a bad type, a number out of range, an unknown `wake_policy`,
+`compression` or `current_unit`, or an invalid `backfill_start` date)
 rejects the whole import, and the config in use stays as it was. An unknown
 key is ignored with a warning.
 

@@ -4,6 +4,7 @@ import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.CurrentUnit
 import dev.code6x.otelagent.config.Source
+import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.WakePolicy
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -107,6 +108,16 @@ class ConfigLoaderTest {
         assertEquals(WakePolicy.WHEN_CHARGING, local("""{"wake_policy": "when_charging"}""").config.wakePolicy)
         assertEquals(WakePolicy.ALWAYS, local("""{"wake_policy": "always"}""").config.wakePolicy)
         assertRejected("""{"wake_policy": "sometimes"}""", "wake_policy")
+    }
+
+    @Test fun compressionValues() {
+        assertEquals(Compression.NONE, local("{}").config.exporter.compression)
+        assertEquals(Compression.NONE, local("""{"exporter": {"compression": "none"}}""").config.exporter.compression)
+        assertEquals(Compression.GZIP, local("""{"exporter": {"compression": "gzip"}}""").config.exporter.compression)
+        for (bad in listOf("\"zstd\"", "\"GZIP\"", "\"\"")) {
+            assertRejected("""{"exporter": {"compression": $bad}}""", "exporter > compression: must be one of none, gzip")
+        }
+        assertRejected("""{"exporter": {"compression": true}}""", "exporter > compression: must be text")
     }
 
     @Test fun wakePolicyWakes() {
