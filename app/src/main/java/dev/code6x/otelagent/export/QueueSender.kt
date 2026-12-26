@@ -1,12 +1,14 @@
 package dev.code6x.otelagent.export
 
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.locks.ReentrantLock
+import java.util.zip.GZIPOutputStream
 
 /** Where and how to send. */
-data class Target(val url: String, val headers: Map<String, String>, val timeoutSeconds: Int)
+data class Target(val url: String, val headers: Map<String, String>, val timeoutSeconds: Int, val gzip: Boolean = false)
 
 fun interface Poster {
     /** Posts one OTLP/HTTP protobuf body; returns the HTTP status. Throws IOException on a network error. */
@@ -103,8 +105,12 @@ object HttpPoster : Poster {
             c.readTimeout = target.timeoutSeconds * 1000
             c.setRequestProperty("Content-Type", "application/x-protobuf")
             target.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
-            c.setFixedLengthStreamingMode(body.size)
-            c.outputStream.use { it.write(body) }
+            // Compressed here and not in the queue, so the config at the time of the send holds.
+            // Set after the headers of the config: it must say what the body is.
+            val sent = if (target.gzip) gzip(body) else body
+            if (target.gzip) c.setRequestProperty("Content-Encoding", "gzip")
+            c.setFixedLengthStreamingMode(sent.size)
+            c.outputStream.use { it.write(sent) }
             val code = c.responseCode
             // Read the answer so the connection can be reused.
             try {
@@ -115,5 +121,11 @@ object HttpPoster : Poster {
         } finally {
             c.disconnect()
         }
+    }
+
+    private fun gzip(body: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(body) }
+        return out.toByteArray()
     }
 }

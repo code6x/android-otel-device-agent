@@ -40,7 +40,8 @@ object ConfigLoader {
             "logs_endpoint": "",
             "protocol": "http/protobuf",
             "headers": {},
-            "timeout": 10
+            "timeout": 10,
+            "compression": "none"
           },
           "resource": {
             "device.id": "",
@@ -251,6 +252,8 @@ object ConfigLoader {
         }
         val protocol = str("exporter", "protocol")
         if (protocol != "http/protobuf") throw ConfigException("exporter > protocol: only http/protobuf is supported")
+        val compression = Compression.parse(str("exporter", "compression"))
+            ?: throw ConfigException("exporter > compression: must be one of ${Compression.entries.joinToString { it.key }}")
         val wakeKey = str("wake_policy")
         val wake = WakePolicy.parse(wakeKey)
             ?: throw ConfigException("wake_policy: must be one of ${WakePolicy.entries.joinToString { it.key }}")
@@ -290,6 +293,7 @@ object ConfigLoader {
                 protocol = protocol,
                 headers = headers,
                 timeoutSeconds = long("exporter", "timeout", min = 1, max = 300).toInt(),
+                compression = compression,
             ),
             deviceId = str("resource", "device.id"),
             attributes = attributes,

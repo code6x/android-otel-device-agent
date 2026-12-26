@@ -1,5 +1,6 @@
 package dev.code6x.otelagent
 
+import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.Layers
@@ -47,6 +48,25 @@ class LayersTest {
         val l = Layers.merge(listOf(file), """{"wake_policy": "never"}""")
         assertEquals(WakePolicy.NEVER, l.config.wakePolicy)
         assertEquals(Source.OPAMP, source(l, "wake_policy"))
+    }
+
+    @Test fun compression_fromEveryLayer() {
+        fun doc(value: String) = """{"exporter": {"compression": "$value"}}"""
+        fun check(expected: Compression, from: Source, l: LoadedConfig) {
+            assertEquals(expected, l.config.exporter.compression)
+            assertEquals(from, source(l, "exporter", "compression"))
+        }
+        val local = Source.LOCAL_FILE to doc("gzip")
+        val managed = Source.MANAGED to Layers.managedToJson(mapOf(Layers.KEY_CONFIG_JSON to doc("none")))!!
+        check(Compression.NONE, Source.DEFAULT, Layers.merge(listOf(file), null))
+        check(Compression.GZIP, Source.LOCAL_FILE, Layers.merge(listOf(file, local), null))
+        check(Compression.NONE, Source.MANAGED, Layers.merge(listOf(file, local, managed), null))
+        check(Compression.GZIP, Source.OPAMP, Layers.merge(listOf(file, managed), doc("gzip")))
+        // A wrong value: the layer is not used, and OpAMP gets a refusal.
+        val bad = Layers.merge(listOf(file, local, Source.MANAGED to doc("zip")), null)
+        check(Compression.GZIP, Source.LOCAL_FILE, bad)
+        assertTrue(bad.warnings.any { it.startsWith("managed config not used: exporter > compression") })
+        assertTrue(Layers.checkRemote(listOf(file), doc("zip")) is RemoteResult.Refused)
     }
 
     @Test fun brokenRemote_isRefused() {
