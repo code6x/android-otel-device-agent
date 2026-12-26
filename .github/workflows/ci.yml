@@ -22,6 +22,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      # An update of the wrapper must not lose it: without it, a changed Gradle is not noticed.
+      - name: The Gradle wrapper has a checksum
+        run: grep -qE '^distributionSha256Sum=[0-9a-f]{64}$' gradle/wrapper/gradle-wrapper.properties
+
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest
 

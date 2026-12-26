@@ -1,0 +1,45 @@
+# Weekly pull requests for new versions. A new version waits 7 days first, so a bad or hijacked
+# one is found before it comes here. Security updates do not wait.
+version: 2
+updates:
+  # Also updates the Gradle wrapper. Not for spike/: it stays as it was.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    # A dependency goes to the first group that fits. A major version gets a pull request of its own.
+    groups:
+      tests:
+        patterns: ["junit:*", "org.json:*", "io.opentelemetry.proto:*"]
+        update-types: [minor, patch]
+      android-and-kotlin:
+        patterns: ["com.android.*", "org.jetbrains.kotlin*"]
+        update-types: [minor, patch]
+      opentelemetry:
+        patterns: ["io.opentelemetry*"]
+        update-types: [minor, patch]
+    # Held on purpose; the reasons are in app/build.gradle.kts. With `update-types`, a security
+    # update still comes.
+    ignore:
+      # Newer versions need compileSdk 37.
+      - dependency-name: "com.squareup.okhttp3:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # All OpenTelemetry artifacts are held at one version that is tested on Android.
+      - dependency-name: "io.opentelemetry:opentelemetry-bom"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

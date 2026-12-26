@@ -111,7 +111,10 @@ from the tagged source.
 What makes it so:
 
 - Fixed versions of all dependencies and plugins, and of Gradle itself
-  (`gradle-wrapper.properties` has the `distributionSha256Sum`).
+  (`gradle-wrapper.properties` has the `distributionSha256Sum`). Dependabot opens
+  pull requests for new versions each week (`.github/dependabot.yml`). After an
+  update of Gradle or a plugin, do a dry run (see above): it checks that two
+  builds are still the same.
 - No dependency info block in the APK (`dependenciesInfo` is off in
   `app/build.gradle.kts`): it is encrypted with a Google key, so no one else
   could rebuild it.
