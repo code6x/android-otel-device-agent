@@ -13,11 +13,9 @@ Where to send, what to send and how often are settings, not code.
   The queue lives through network cuts and app restarts.
 - Settings come from built-in defaults and a **local config file** (JSON).
   Managed configurations and OpAMP use the same JSON shape
-  ([not in v0.1.0](#what-is-not-released-yet)).
+  ([Remote config](#remote-config)).
 
-Status: early. The newest release is v0.1.0, and this README describes `main`,
-which has more: see [What is not released yet](#what-is-not-released-yet). The
-design came from a spike: [`docs/spike.md`](docs/spike.md).
+Status: early. The design came from a spike: [`docs/spike.md`](docs/spike.md).
 
 ## Install
 
@@ -30,25 +28,6 @@ and install it. Android 8.0 (API 26) or newer. Then:
 
 The service starts again by itself after a reboot and after an app update,
 if it was running before.
-
-### What is not released yet
-
-These parts are only on `main`. The APK of v0.1.0 does not have them:
-
-- [Remote config](#remote-config): managed configurations and OpAMP;
-- the [Shizuku collectors](#shizuku-collectors-optional): `apps`,
-  `boot_reason`, `batterystats` and `thermal_sensors`;
-- the `app_network` collector (bytes per app);
-- the `collectors.battery.current_unit` key ([Battery current unit](#battery-current-unit)).
-
-When you import a JSON config, v0.1.0 ignores the keys of these parts, with a
-warning on the app screen. It does not read managed configurations at all. Its
-own docs are the [README of v0.1.0](https://github.com/code6x/android-otel-device-agent/blob/v0.1.0/README.md).
-
-To use these parts now, build the app from `main` (see
-[Build and test](#build-and-test)). The debug APK has another signature than the
-release, so Android does not install it over the release: uninstall the release
-first. That also removes the config and the data in the queue.
 
 ## Quick start
 
@@ -220,7 +199,7 @@ Android API it is read from, minimum Android version) is in the
 - `power` (on): screen on, battery saver, idle (Doze) mode
 - `boot` (on): uptime, boot count, boot time; one log record per boot (needs `exporter.logs_endpoint`)
 - `network` (on): active network and its transports, Wi-Fi connected, signal strength, link speed
-- `app_network` ² (off): bytes per app on cellular and Wi-Fi, split by metered status.
+- `app_network` (off): bytes per app on cellular and Wi-Fi, split by metered status.
   Needs [Usage access](docs/metrics.md#collector-app_network).
 - `device` (on): RAM and the space on `/data`
 - `thermal` (on): thermal status and headroom
@@ -231,12 +210,9 @@ Android API it is read from, minimum Android version) is in the
 
 The app also sends its own `device.agent.*` metrics (start time, queue size,
 dropped queue files, wake) with every reading. When a Shizuku collector is on, it also
-sends the Shizuku state ([not in v0.1.0](#what-is-not-released-yet)).
+sends the Shizuku state.
 
 ¹ A Shizuku collector: off by default, see [Shizuku collectors](#shizuku-collectors-optional).
-[Not in v0.1.0](#what-is-not-released-yet).
-
-² [Not in v0.1.0](#what-is-not-released-yet).
 
 The app does **not** collect the Wi-Fi name (SSID) or BSSID: Android needs the
 location permission for them.
@@ -259,8 +235,7 @@ use the [metrics reference](docs/metrics.md). Every resource attribute becomes a
 ## Config
 
 One JSON document. Every key is optional: a key that is not set keeps its
-default. Example (all keys; v0.1.0 ignores the ones marked "not in v0.1.0" in
-the table below):
+default. Example (all keys):
 
 ```json
 {
@@ -307,17 +282,17 @@ the table below):
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
-| `collectors.NAME.enabled` | `false` | Not in v0.1.0. The Shizuku collectors: NAME is `apps`, `boot_reason`, `batterystats` or `thermal_sensors` |
-| `collectors.apps.packages` | empty | Not in v0.1.0. Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
-| `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage defaults to `3600`. In v0.1.0 NAME is only `battery`, `power`, `boot`, `network`, `device` or `thermal` |
-| `collectors.app_network.enabled` | `false` | Not in v0.1.0. Collect per-app network usage after Usage access is granted |
-| `collectors.app_network.backfill_start` | empty | Not in v0.1.0. First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
-| `collectors.battery.current_unit` | `auto` | Not in v0.1.0. Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
-| `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first |
-| `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped |
+| `collectors.NAME.enabled` | `false` | The Shizuku collectors: NAME is `apps`, `boot_reason`, `batterystats` or `thermal_sensors` |
+| `collectors.apps.packages` | empty | Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
+| `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage defaults to `3600`. |
+| `collectors.app_network.enabled` | `false` | Collect per-app network usage after Usage access is granted |
+| `collectors.app_network.backfill_start` | empty | First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
+| `collectors.battery.current_unit` | `auto` | Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
+| `buffer.max_bytes` | `20971520` (20 MiB) | Disk queue size cap. When it is full, the oldest file is dropped first. Allowed: 65536 to 1073741824 |
+| `buffer.max_age` | `604800` (7 days) | Seconds. Older queue files are dropped. Allowed: 60 to 7776000 |
 | `wake_policy` | `when_charging` | `never`, `when_charging` or `always`; see below |
-| `opamp.enabled` | `true` | Not in v0.1.0. `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
-| `opamp.endpoint` | empty | Not in v0.1.0. OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
+| `opamp.enabled` | `true` | `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
+| `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
 
 A wrong value (a bad type, a number out of range, an unknown `wake_policy`
 or `current_unit`, or an invalid `backfill_start` date)
@@ -325,12 +300,9 @@ rejects the whole import, and the config in use stays as it was. An unknown
 key is ignored with a warning.
 
 The app screen shows the config in use, each value with where it came from
-(`default`, `local file`, `managed` or `OpAMP`; v0.1.0 has only the first two).
+(`default`, `local file`, `managed` or `OpAMP`).
 
 ### Battery current unit
-
-> **Not in v0.1.0.** See [What is not released yet](#what-is-not-released-yet).
-> v0.1.0 always reads the raw value as µA.
 
 Android says the raw battery current (`BATTERY_PROPERTY_CURRENT_NOW`) is in
 microamperes (µA). Some phones give milliamperes (mA) instead, for example a
@@ -389,8 +361,6 @@ A new config takes effect at once: all collectors read again with the new
 settings. A collector that is turned off sends nothing from then on.
 
 ## Remote config
-
-> **Not in v0.1.0.** See [What is not released yet](#what-is-not-released-yet).
 
 Two standard ways change the config without touching the phone. The layers,
 later wins: **defaults → local file → managed configurations → OpAMP**. Each
@@ -494,8 +464,6 @@ docker run --rm -p 127.0.0.1:4320:4320 -p 127.0.0.1:4321:4321 opamp-example -no-
 
 ## Shizuku collectors (optional)
 
-> **Not in v0.1.0.** See [What is not released yet](#what-is-not-released-yet).
-
 Four collectors need the rights of the shell user (as `adb shell`). The app
 gets them through [Shizuku](https://github.com/RikkaApps/Shizuku). They are
 **off by default**. Without Shizuku the app works as before.
@@ -587,12 +555,16 @@ the Android screen for each item where one exists.
 ./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
+The debug APK has another signature than the release, so Android does not
+install it over the release: uninstall the release first. That also removes the
+config and the data in the queue.
+
 The `spike/` folder is the separate spike project of issue #1; it is not
 part of the app build. `tools/testowner` is a test device owner for the
 emulator ([Managed configurations](#managed-configurations)); it is not
 released. Test records: [`docs/mvp-tests.md`](docs/mvp-tests.md),
-[`docs/remote-config-tests.md`](docs/remote-config-tests.md). Releases: [`docs/release.md`](docs/release.md).
-Test results of the MVP: [`docs/mvp-tests.md`](docs/mvp-tests.md).
+[`docs/remote-config-tests.md`](docs/remote-config-tests.md),
+[`docs/update-tests.md`](docs/update-tests.md). Releases: [`docs/release.md`](docs/release.md).
 
 ## How this project is made
 
