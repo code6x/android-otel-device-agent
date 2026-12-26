@@ -1,5 +1,6 @@
 package dev.code6x.otelagent
 
+import android.telephony.TelephonyManager
 import dev.code6x.otelagent.collect.BatteryCollector
 import dev.code6x.otelagent.collect.BatterySnapshot
 import dev.code6x.otelagent.collect.BootCollector
@@ -221,6 +222,13 @@ class CollectorMappingTest {
         // A phone without a boot count.
         assertEquals(1_000_000L, start(1_000_000, -1, 1_000_900, null))
         assertEquals(9_000_000L, start(1_000_000, -1, 9_000_000, null))
+    }
+
+    @Test fun mobileSignalOnlyWithReadySim() {
+        assertTrue(NetworkCollector.sendsSignal(TelephonyManager.SIM_STATE_READY))
+        for (state in listOf(TelephonyManager.SIM_STATE_ABSENT, TelephonyManager.SIM_STATE_PIN_REQUIRED, TelephonyManager.SIM_STATE_UNKNOWN)) {
+            assertFalse(NetworkCollector.sendsSignal(state))
+        }
     }
 
     @Test fun mobileSignal() {

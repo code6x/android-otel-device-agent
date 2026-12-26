@@ -89,7 +89,7 @@ Default: on. Reads `ConnectivityManager`, `WifiManager`, `TelephonyManager` and
 ### Mobile signal
 
 - With two SIMs it is the signal of the SIM that is set for mobile data. Without
-  a SIM or in airplane mode there is no point.
+  a SIM, with a SIM that waits for its PIN, or in airplane mode there is no point.
 - 5G that works together with 4G gives two points, `nr` and `lte`.
 - Do not compare the dBm of two radio types: each measures something else. By Android's
   default limits `lte` is "great" from -98 and "poor" below -118; `gsm` is "great" from
