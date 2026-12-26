@@ -83,8 +83,8 @@ object Layers {
         val doc = when (val j = r[KEY_CONFIG_JSON]) {
             is String -> if (j.isBlank()) JSONObject() else try {
                 JSONObject(j)
-            } catch (e: JSONException) {
-                throw ConfigException("$KEY_CONFIG_JSON: not valid JSON: ${e.message}")
+            } catch (_: JSONException) {
+                throw ConfigException("$KEY_CONFIG_JSON: ${ConfigLoader.BAD_JSON}")
             }
             else -> JSONObject()
         }

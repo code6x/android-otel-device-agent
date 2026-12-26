@@ -71,8 +71,14 @@ object ConfigLoader {
         }
     """.trimIndent()
 
+    private val HEADERS = listOf("exporter", "headers")
+    private val ATTRIBUTES = listOf("resource", "attributes")
+
     /** Objects whose keys are free (any name, text values). */
-    private val FREE_MAPS = setOf(listOf("exporter", "headers"), listOf("resource", "attributes"))
+    private val FREE_MAPS = setOf(HEADERS, ATTRIBUTES)
+
+    private val EXPORTER_ENDPOINTS = listOf(listOf("exporter", "endpoint"), listOf("exporter", "logs_endpoint"))
+    private val ENDPOINTS = EXPORTER_ENDPOINTS + listOf(listOf("opamp", "endpoint"))
 
     private val defaultsLayer: Map<List<String>, Any> by lazy { flatten(DEFAULTS_JSON) }
 
@@ -81,12 +87,20 @@ object ConfigLoader {
 
     private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
 
+    private fun printableAscii(s: String) = s.all { it in ' '..'~' }
+
+    /** A character of an HTTP header name (a "token"). */
+    private fun tokenChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "!#$%&'*+-.^_`|~"
+
+    /** Without the text of the parser: on Android it holds the whole input, so also the header values. */
+    const val BAD_JSON = "not valid JSON (it must be one object in { })"
+
     /** Turns one JSON document into leaf values by path. Throws [ConfigException]. */
     fun flatten(json: String): Map<List<String>, Any> {
         val root = try {
             JSONObject(json)
-        } catch (e: JSONException) {
-            throw ConfigException("not valid JSON: ${e.message}")
+        } catch (_: JSONException) {
+            throw ConfigException(BAD_JSON)
         }
         val out = LinkedHashMap<List<String>, Any>()
         walk(root, emptyList(), out)
@@ -110,7 +124,11 @@ object ConfigLoader {
         val merged = LinkedHashMap<List<String>, ConfigEntry>()
         defaultsLayer.forEach { (p, v) -> merged[p] = ConfigEntry(p, v, Source.DEFAULT) }
         val warnings = mutableListOf<String>()
+        // Headers belong to the servers they were set for: the ones in use when a layer set them,
+        // or, when no endpoint was set yet, the first ones that a later layer sets.
+        var servers = emptySet<String>()
         for ((source, json) in layers) {
+            val layer = LinkedHashMap<List<String>, ConfigEntry>()
             for ((p, v) in flatten(json)) {
                 if (source == Source.OPAMP && p[0] == "opamp") {
                     // The server must not move or turn off its own connection.
@@ -121,8 +139,17 @@ object ConfigLoader {
                     warnings += "${p.joinToString(" > ")} (${source.label}): unknown key, not used"
                     continue
                 }
-                merged[p] = ConfigEntry(p, v, source)
+                layer[p] = ConfigEntry(p, v, source)
             }
+            val now = servers(merged + layer)
+            val old = merged.keys.filter { isHeader(it) }
+            if (servers.isNotEmpty() && !servers.containsAll(now) && old.isNotEmpty()) {
+                merged.keys.removeAll(old.toSet())
+                warnings += "exporter > headers (${source.label}): this layer sets an endpoint on another server, " +
+                    "so headers from the layers under it are not used: ${old.joinToString { it.last() }}"
+            }
+            if (now.isNotEmpty()) servers = now
+            merged += layer
         }
         val config = build(merged.mapValues { it.value.value })
         if (config.collector("apps").enabled && config.appPackages.isEmpty()) {
@@ -130,6 +157,13 @@ object ConfigLoader {
         }
         return LoadedConfig(config, merged.values.toList(), warnings)
     }
+
+    private fun isHeader(p: List<String>) = p.size == HEADERS.size + 1 && p.subList(0, HEADERS.size) == HEADERS
+
+    /** The servers of the metrics and the logs endpoint; empty when none is set. */
+    private fun servers(m: Map<List<String>, ConfigEntry>): Set<String> =
+        EXPORTER_ENDPOINTS.map { (m[it]?.value as? String).orEmpty().trim() }.filter { it.isNotEmpty() }
+            .map { Endpoints.server(it) }.toSet()
 
     private fun known(p: List<String>): Boolean {
         if (FREE_MAPS.any { p.size == it.size + 1 && p.subList(0, it.size) == it }) return true
@@ -172,6 +206,24 @@ object ConfigLoader {
             if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
                 throw ConfigException("exporter > $key: must start with http:// or https://")
             }
+            // Refused here, as the sender would fail with an error that holds the URL.
+            if (url.isNotEmpty() && Endpoints.parse(url) == null) throw ConfigException("exporter > $key: not a valid URL")
+        }
+        // HttpURLConnection throws on a bad header, and its message can hold the value.
+        val headers = freeMap(HEADERS)
+        for ((k, v) in headers) {
+            if (k.isEmpty() || !k.all(::tokenChar)) {
+                // Only the good start of the name: somebody may have put "Name: value" there.
+                throw ConfigException("${name(HEADERS)} > ${k.takeWhile(::tokenChar)}...: not a valid HTTP header name")
+            }
+            if (!printableAscii(v)) {
+                throw ConfigException("${name(HEADERS)} > $k: the value must be printable ASCII characters (it is not shown here)")
+            }
+        }
+        // The OpenTelemetry SDK throws on any other name, and the service would not start.
+        val attributes = freeMap(ATTRIBUTES)
+        attributes.keys.firstOrNull { it.length !in 1..255 || !printableAscii(it) }?.let {
+            throw ConfigException("${name(ATTRIBUTES)} > $it: the name must be 1 to 255 printable ASCII characters")
         }
         val protocol = str("exporter", "protocol")
         if (protocol != "http/protobuf") throw ConfigException("exporter > protocol: only http/protobuf is supported")
@@ -188,6 +240,7 @@ object ConfigLoader {
         if (opampEndpoint.isNotEmpty() && listOf("ws://", "wss://", "http://", "https://").none { opampEndpoint.startsWith(it) }) {
             throw ConfigException("opamp > endpoint: must start with ws://, wss://, http:// or https://")
         }
+        if (opampEndpoint.isNotEmpty() && Endpoints.parse(opampEndpoint) == null) throw ConfigException("opamp > endpoint: not a valid URL")
         val backfill = str("collectors", AppNetworkHistory.NAME, "backfill_start")
         val backfillStart = if (backfill.isEmpty()) null else {
             try {
@@ -211,11 +264,11 @@ object ConfigLoader {
                 endpoint = endpoint,
                 logsEndpoint = logsEndpoint,
                 protocol = protocol,
-                headers = freeMap(listOf("exporter", "headers")),
+                headers = headers,
                 timeoutSeconds = long("exporter", "timeout", min = 1, max = 300).toInt(),
             ),
             deviceId = str("resource", "device.id"),
-            attributes = freeMap(listOf("resource", "attributes")),
+            attributes = attributes,
             collectors = collectors,
             buffer = BufferConfig(
                 maxBytes = long("buffer", "max_bytes", min = 64L * 1024, max = 1024L * 1024 * 1024),
@@ -229,23 +282,34 @@ object ConfigLoader {
         )
     }
 
-    private fun hidden(entry: ConfigEntry) =
-        entry.path.size == 3 && entry.path[0] == "exporter" && entry.path[1] == "headers"
+    /** The value to show: header values are hidden, as they often hold a token, and so are the secrets of a URL. */
+    private fun shown(e: ConfigEntry): Any = when {
+        isHeader(e.path) -> "(hidden)"
+        e.path in ENDPOINTS -> Endpoints.safe(e.value.toString())
+        else -> e.value
+    }
 
-    /** The config in use as one JSON document (for OpAMP). Header values are hidden. */
+    /** The config in use as one JSON document (for OpAMP), without secrets. */
     fun effectiveJson(entries: List<ConfigEntry>): String {
         val root = JSONObject()
         for (e in entries) {
             var o = root
             for (k in e.path.dropLast(1)) o = o.optJSONObject(k) ?: JSONObject().also { o.put(k, it) }
-            o.put(e.path.last(), if (hidden(e)) "(hidden)" else e.value)
+            o.put(e.path.last(), shown(e))
         }
         return root.toString()
     }
 
-    /** Text for the screen: header values are hidden, as they often hold a token. */
+    /** Text for the screen, without secrets. */
     fun display(entry: ConfigEntry): String {
-        val value = if (hidden(entry)) "(hidden)" else if (entry.value is String) "\"${entry.value}\"" else entry.value.toString()
-        return "${entry.key} = $value  [${entry.source.label}]"
+        val value = shown(entry)
+        return "${entry.key} = ${if (value is String && !isHeader(entry.path)) "\"$value\"" else value}  [${entry.source.label}]"
+    }
+
+    /** The values one document sets, as [display] shows them, for the question before an import. Throws [ConfigException]. */
+    fun preview(json: String): String {
+        val l = load(listOf(Source.LOCAL_FILE to json))
+        val lines = l.entries.filter { it.source == Source.LOCAL_FILE }.map { display(it) }
+        return (lines.ifEmpty { listOf("This config sets no value.") } + l.warnings.map { "warning: $it" }).joinToString("\n")
     }
 }

@@ -302,10 +302,10 @@ the table below):
 | `exporter.endpoint` | empty | Full URL of the OTLP/HTTP **metrics** endpoint (for VictoriaMetrics: `http://HOST:8428/opentelemetry/v1/metrics`). Empty: the data stays in the queue until an endpoint is set |
 | `exporter.logs_endpoint` | empty | Full URL of the OTLP/HTTP **logs** endpoint, for the boot log record. Empty: no log records |
 | `exporter.protocol` | `http/protobuf` | The only value supported now |
-| `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values |
+| `exporter.headers` | none | HTTP headers for both endpoints, for example a token. The app does not show their values. They belong to the server they were set for: see [Remote config](#remote-config) |
 | `exporter.timeout` | `10` | Seconds, 1–300 |
 | `resource.device.id` | empty | The `device.id` resource attribute |
-| `resource.attributes` | none | More resource attributes (text values) |
+| `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal` |
 | `collectors.NAME.enabled` | `false` | Not in v0.1.0. The Shizuku collectors: NAME is `apps`, `boot_reason`, `batterystats` or `thermal_sensors` |
 | `collectors.apps.packages` | empty | Not in v0.1.0. Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
@@ -359,8 +359,8 @@ open a `.json` file from a file manager or share it to the app ("Open with" /
 share sheet). The app asks before it uses a config from another app.
 
 **By QR code.** Put the JSON text in a QR code. Scan it with any QR scanner
-app, then share the text to this app. The app shows it and asks before it
-uses it.
+app, then share the text to this app. The app shows the values it sets and
+asks before it uses them.
 
 **By adb** (scripted setup). Encode the file in base64, so the shell does not
 break the JSON:
@@ -396,6 +396,12 @@ Two standard ways change the config without touching the phone. The layers,
 later wins: **defaults → local file → managed configurations → OpAMP**. Each
 layer may set only some keys. A layer that is wrong is not used (the screen
 shows a warning), and the layers under it stay in use.
+
+Headers stay with their server: when a layer sets an exporter endpoint on
+another server (scheme, host or port), the headers from the layers under it are
+not used, and the screen shows a warning. Set the headers for the new server in
+the same layer or a later one; headers set before any endpoint go to the first
+endpoint that a later layer sets.
 
 ### Managed configurations
 
@@ -455,12 +461,14 @@ with the name `""` (or as the only file).
   when it has no config for this agent, also after a reconnect or a restart.
   The last good config stays.
 - The OpAMP config may not change `opamp.*` keys (a server cannot cut itself
-  off). When OpAMP is turned off, the saved OpAMP config is not used either.
+  off). When OpAMP is turned off, or `opamp.endpoint` changes, the saved OpAMP
+  config is not used either.
 
-The app also reports its effective config (header values hidden) and its
-health: healthy (the last export worked), start time, last error, and a status
-text with the app version, the last export time and the queue size. The
-version is also the `service.version` attribute.
+The app also reports its effective config (header values are hidden, and so are
+the user name, password and query of an endpoint URL) and its health: healthy
+(the last export worked), start time, last error, and a status text with the app
+version, the last export time and the queue size. The version is also the
+`service.version` attribute.
 
 **Test it with the opamp-go example server** (no TLS), on an emulator:
 

@@ -16,21 +16,29 @@ import java.io.File
  */
 class ConfigStore(private val context: Context) {
     private val file = File(context.filesDir, "config.json")
-    /** The last good OpAMP config: `{"hash": "...", "body": "..."}`, one file so both change together. */
+    /**
+     * The last good OpAMP config: `{"endpoint": "...", "hash": "...", "body": "..."}`, one file so
+     * all change together. The endpoint is the OpAMP server it came from.
+     */
     private val opampFile = File(context.filesDir, "opamp.json")
 
-    private fun opampSaved(): JSONObject? = try {
-        if (opampFile.exists()) JSONObject(opampFile.readText()) else null
-    } catch (e: JSONException) {
-        Log.e(TAG, "saved OpAMP config not readable: ${e.message}")
+    /** The saved OpAMP config, only when it came from [endpoint]. */
+    private fun opampSaved(endpoint: String): JSONObject? = try {
+        val saved = if (opampFile.exists()) JSONObject(opampFile.readText()) else null
+        saved?.takeIf { it.optString("endpoint") == endpoint }
+    } catch (_: JSONException) {
+        // Not the text of the exception: on Android it holds the whole file.
+        Log.e(TAG, "saved OpAMP config not readable")
         null
     }
 
     /** The config in use. A layer that does not work is left out (with a warning), so the app still runs. */
     fun load(): LoadedConfig {
         val warnings = mutableListOf<String>()
-        val opamp = opampSaved()?.optString("body")
-        val loaded = Layers.merge(baseLayers(warnings), opamp)
+        val base = baseLayers(warnings)
+        // OpAMP cannot change its own endpoint, so the layers under it say which one is in use.
+        val endpoint = Layers.merge(base, null).config.opamp.endpoint
+        val loaded = Layers.merge(base, opampSaved(endpoint)?.optString("body"))
         loaded.warnings.forEach { Log.w(TAG, it) }
         return loaded.copy(warnings = warnings + loaded.warnings)
     }
@@ -67,12 +75,12 @@ class ConfigStore(private val context: Context) {
         Log.i(TAG, "local config removed")
     }
 
-    /** Hash of the last OpAMP config that was applied (hex), or empty. */
-    fun opampHash(): String = opampSaved()?.optString("hash").orEmpty()
+    /** Hash of the last OpAMP config from [endpoint] that was applied (hex), or empty. */
+    fun opampHash(endpoint: String): String = opampSaved(endpoint)?.optString("hash").orEmpty()
 
-    /** Keeps an applied OpAMP config and its hash. */
-    fun saveOpamp(body: String, hashHex: String) {
-        write(opampFile, JSONObject().put("hash", hashHex).put("body", body).toString())
+    /** Keeps an applied OpAMP config, its hash and the OpAMP endpoint it came from. */
+    fun saveOpamp(endpoint: String, body: String, hashHex: String) {
+        write(opampFile, JSONObject().put("endpoint", endpoint).put("hash", hashHex).put("body", body).toString())
     }
 
     private fun write(target: File, text: String) {

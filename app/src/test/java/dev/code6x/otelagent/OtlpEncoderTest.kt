@@ -7,6 +7,7 @@ import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class OtlpEncoderTest {
@@ -31,6 +32,17 @@ class OtlpEncoderTest {
     @Test fun noDeviceIdWhenNotSet() {
         val res = OtlpEncoder.resource("1", "m", "x", "15", "", emptyMap())
         assertFalse(res.attributes.asMap().keys.any { it.key == "device.id" })
+    }
+
+    /** Why the config check has the same rule: with such a name the service could not start. */
+    @Test fun theSdkRefusesAttributeNamesThatAreNotPrintableAscii() {
+        fun resource(name: String) = OtlpEncoder.resource("1", "m", "x", "15", "", mapOf(name to "é"))
+        for (name in listOf("café", "a\nb", "a".repeat(256))) {
+            assertThrows(name, IllegalArgumentException::class.java) { resource(name) }
+        }
+        for (name in listOf("a b~", "a".repeat(255))) {
+            assertEquals("é", resource(name).attributes.asMap().entries.first { it.key.key == name }.value)
+        }
     }
 
     @Test fun gaugesCarryTheReadingTime() {

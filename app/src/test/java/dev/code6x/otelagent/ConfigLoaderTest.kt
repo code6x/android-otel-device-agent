@@ -5,9 +5,11 @@ import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.CurrentUnit
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.WakePolicy
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -143,6 +145,114 @@ class ConfigLoaderTest {
         assertRejected("""{"exporter": {"headers": {"X-Token": 5}}}""", "must be text")
         assertRejected("""{"resource": {"attributes": ["a"]}}""", "list")
         assertRejected("""{"buffer": {"max_bytes": 10}}""", "buffer > max_bytes")
+    }
+
+    @Test fun badResourceAttributeNamesAreRejected() {
+        fun doc(name: String) = """{"resource": {"attributes": {${JSONObject.quote(name)}: "x"}}}"""
+        for (name in listOf("", "café", "a\nb", "a\u007f", "a".repeat(256))) {
+            assertRejected(doc(name), "resource > attributes > $name: the name must be")
+        }
+        for (name in listOf("a", "a b~", "a".repeat(255))) {
+            assertEquals(mapOf(name to "x"), local(doc(name)).config.attributes)
+        }
+    }
+
+    @Test fun badHeadersAreRejectedAndTheValueIsNotRepeated() {
+        fun doc(name: String, value: String) =
+            """{"exporter": {"headers": {${JSONObject.quote(name)}: ${JSONObject.quote(value)}}}}"""
+        fun message(json: String): String = try {
+            local(json)
+            throw AssertionError("not rejected: $json")
+        } catch (e: ConfigException) {
+            e.message!!
+        }
+        for (value in listOf("secret\n", "secret\r\nX-Other: 1", "\tsecret", "secret\u0000", "secret\u007f", "secreté")) {
+            val m = message(doc("X-Token", value))
+            assertTrue(m, m.contains("exporter > headers > X-Token"))
+            assertFalse(m, m.contains("secret"))
+        }
+        for (name in listOf("", "X Token", "X-Token:", "X-Tokén", "X\nToken", "(X)")) {
+            assertTrue(name, message(doc(name, "v")).contains("not a valid HTTP header name"))
+        }
+        // A whole header line as the name: the part after the name is the value.
+        val m = message(doc("Authorization: Bearer secret", ""))
+        assertTrue(m, m.contains("Authorization"))
+        assertFalse(m, m.contains("secret"))
+
+        val ok = mapOf("Authorization" to "Basic dXNlcjpwYXNz==", "x_a.b~1" to " !~", "X-Empty" to "")
+        assertEquals(ok, local(JSONObject(mapOf("exporter" to mapOf("headers" to ok))).toString()).config.exporter.headers)
+    }
+
+    /** Android's JSON parser puts the whole input in its message, so none of its text is used. */
+    @Test fun jsonErrorsDoNotRepeatTheInput() {
+        val messages = listOf(
+            """{"secret-1": 1, "secret-1": 2}""", """{"a" "secret-2"}""", "secret-3", """["secret-4"]""", "{",
+        ).map { bad ->
+            try {
+                local(bad)
+                throw AssertionError("not rejected: $bad")
+            } catch (e: ConfigException) {
+                e.message!!
+            }
+        }
+        assertEquals(messages.toString(), 1, messages.toSet().size)
+        assertFalse(messages[0], messages[0].contains("secret"))
+    }
+
+    private val secretUrls = """
+        {"exporter": {"endpoint": "https://user:pass-1@otlp.example.com:8443/v1/metrics?key=secret-1#frag-1",
+                      "logs_endpoint": "http://user-2@otlp.example.com/v1/logs"},
+         "opamp": {"endpoint": "wss://opamp.example.com/v1/opamp?token=secret-3"}}
+    """
+    private val secrets = Regex("user|pass-|secret-|key=|token=|frag-")
+
+    @Test fun endpointsAreShownWithoutUserInfoAndQuery() {
+        val text = local(secretUrls).entries.joinToString("\n") { ConfigLoader.display(it) }
+        assertFalse(text, secrets.containsMatchIn(text))
+        assertTrue(text, text.contains("""exporter > endpoint = "https://(hidden)@otlp.example.com:8443/v1/metrics?(hidden)#(hidden)"  [local file]"""))
+        assertTrue(text, text.contains("""exporter > logs_endpoint = "http://(hidden)@otlp.example.com/v1/logs"  [local file]"""))
+        assertTrue(text, text.contains("""opamp > endpoint = "wss://opamp.example.com/v1/opamp?(hidden)"  [local file]"""))
+        // The config itself keeps them.
+        assertTrue(local(secretUrls).config.exporter.endpoint.contains("user:pass-1@"))
+    }
+
+    @Test fun effectiveConfigHasNoUserInfoAndQuery() {
+        val json = ConfigLoader.effectiveJson(local(secretUrls).entries)
+        assertFalse(json, secrets.containsMatchIn(json))
+        assertEquals("wss://opamp.example.com/v1/opamp?(hidden)", JSONObject(json).getJSONObject("opamp").getString("endpoint"))
+    }
+
+    @Test fun importQuestionShowsWhatTheDocumentSets() {
+        val json = """
+            {"exporter": {"endpoint": "https://user:secret@otlp.example.com/v1/metrics?key=secret",
+                          "headers": {"Authorization": "Bearer secret"}, "header": {"X-Token": "secret"}},
+             "wake_policy": "always"}
+        """
+        assertEquals(
+            """
+            exporter > endpoint = "https://(hidden)@otlp.example.com/v1/metrics?(hidden)"  [local file]
+            wake_policy = "always"  [local file]
+            exporter > headers > Authorization = (hidden)  [local file]
+            warning: exporter > header > X-Token (local file): unknown key, not used
+            """.trimIndent(),
+            ConfigLoader.preview(json),
+        )
+        assertEquals("This config sets no value.", ConfigLoader.preview("{}"))
+        val e = assertThrows(ConfigException::class.java) { ConfigLoader.preview("Bearer secret") }
+        assertTrue(e.message!!, e.message!!.startsWith("not valid JSON") && !e.message!!.contains("secret"))
+    }
+
+    /** The error of the sender for such a URL holds the whole URL, so it must not get there. */
+    @Test fun endpointsThatAreNoUrlAreRejected() {
+        for (url in listOf("http://", "https://?key=secret", "http://user:secret/x@otlp.example.com/", "http://h:99999/", "http://a b/")) {
+            for (key in listOf("endpoint", "logs_endpoint")) {
+                assertRejected("""{"exporter": {"$key": "$url"}}""", "exporter > $key: not a valid URL")
+            }
+            assertRejected("""{"opamp": {"endpoint": "${url.replace("http", "ws")}"}}""", "opamp > endpoint: not a valid URL")
+        }
+        for (url in listOf("http://HOST:4318/v1/metrics", "http://my_host", "http://[::1]:4318/", " http://192.0.2.1/ ")) {
+            assertEquals(url.trim(), local("""{"exporter": {"endpoint": "$url"}}""").config.exporter.endpoint)
+        }
     }
 
     @Test fun headerValuesAreHiddenOnScreen() {

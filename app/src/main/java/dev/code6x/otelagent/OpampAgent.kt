@@ -2,6 +2,7 @@ package dev.code6x.otelagent
 
 import android.util.Log
 import dev.code6x.otelagent.config.ConfigStore
+import dev.code6x.otelagent.config.Endpoints
 import dev.code6x.otelagent.config.Layers
 import dev.code6x.otelagent.config.RemoteResult
 import io.opentelemetry.opamp.client.OpampClient
@@ -41,7 +42,7 @@ class OpampAgent(
     private var client: OpampClient? = null
 
     /** Hash (hex) of the last config offer we handled, so each offer is handled once. */
-    @Volatile private var lastSeen = store.opampHash()
+    @Volatile private var lastSeen = store.opampHash(endpoint)
 
     private val effective = object : State.EffectiveConfig() {
         override fun get(): EffectiveConfig = EffectiveConfig.Builder()
@@ -69,7 +70,7 @@ class OpampAgent(
             .enableHealthReporting(health())
             .build(Callbacks())
         client = c
-        val hash = store.opampHash()
+        val hash = store.opampHash(endpoint)
         if (hash.isNotEmpty()) {
             // After a restart: report the config that is still in effect.
             c.setRemoteConfigStatus(status(hash.decodeHex(), RemoteConfigStatuses.RemoteConfigStatuses_APPLIED, ""))
@@ -126,7 +127,7 @@ class OpampAgent(
         }
 
         override fun onConnectFailed(client: OpampClient, throwable: Throwable?) {
-            AgentState.opampStatus = "connect failed: ${throwable?.javaClass?.simpleName}: ${throwable?.message}"
+            AgentState.opampStatus = "connect failed: ${throwable?.javaClass?.simpleName}: ${Endpoints.safeText("${throwable?.message}")}"
             Log.w(TAG, "OpAMP ${AgentState.opampStatus}")
         }
 
@@ -151,7 +152,7 @@ class OpampAgent(
             when (result) {
                 is RemoteResult.Applied -> {
                     try {
-                        store.saveOpamp(body!!, hash)
+                        store.saveOpamp(endpoint, body!!, hash)
                     } catch (e: Exception) {
                         lastSeen = "" // try again with the next offer
                         client.setRemoteConfigStatus(status(remote.config_hash.toByteArray(), RemoteConfigStatuses.RemoteConfigStatuses_FAILED, "not saved: ${e.message}"))

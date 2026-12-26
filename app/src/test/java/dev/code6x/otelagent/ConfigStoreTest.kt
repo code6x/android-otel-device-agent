@@ -1,0 +1,64 @@
+package dev.code6x.otelagent
+
+import android.content.ContextWrapper
+import dev.code6x.otelagent.config.ConfigStore
+import dev.code6x.otelagent.config.WakePolicy
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class ConfigStoreTest {
+    @get:Rule val dir = TemporaryFolder()
+
+    private val store by lazy {
+        ConfigStore(object : ContextWrapper(null) {
+            override fun getFilesDir(): File = dir.root
+        })
+    }
+
+    private fun localFile(opampEndpoint: String) = store.import(
+        """{"exporter": {"endpoint": "https://collector.example/v1/metrics"}, "opamp": {"endpoint": "$opampEndpoint"}}""",
+    )
+
+    private fun opampFile(text: String) = File(dir.root, "opamp.json").writeText(text)
+
+    private val never = """{"wake_policy": "never"}"""
+
+    @Test fun savedOpampConfigWithAnotherOrNoEndpointIsNotUsed() {
+        localFile(" wss://one.example/v1/opamp ")
+        val saved = JSONObject().put("hash", "0a").put("body", never)
+        opampFile(saved.put("endpoint", "wss://one.example/v1/opamp").toString())
+        assertEquals(WakePolicy.NEVER, store.load().config.wakePolicy)
+        opampFile(saved.put("endpoint", "wss://two.example/v1/opamp").toString())
+        assertEquals(WakePolicy.WHEN_CHARGING, store.load().config.wakePolicy)
+        saved.remove("endpoint")
+        opampFile(saved.toString())
+        assertEquals(WakePolicy.WHEN_CHARGING, store.load().config.wakePolicy)
+    }
+
+    @Test fun opampConfigAndHashAreKeptForTheirEndpoint() {
+        localFile("wss://one.example/v1/opamp")
+        store.saveOpamp("wss://one.example/v1/opamp", never, "0a")
+        assertEquals(WakePolicy.NEVER, store.load().config.wakePolicy)
+        assertEquals("0a", store.opampHash("wss://one.example/v1/opamp"))
+        // The endpoint is changed: not used and not reported, until the new server sends one.
+        localFile("wss://two.example/v1/opamp")
+        assertEquals(WakePolicy.WHEN_CHARGING, store.load().config.wakePolicy)
+        assertEquals("", store.opampHash("wss://two.example/v1/opamp"))
+        // Back to the first server.
+        localFile("wss://one.example/v1/opamp")
+        assertEquals(WakePolicy.NEVER, store.load().config.wakePolicy)
+    }
+
+    @Test fun savedOpampConfigThatIsNotReadableIsLeftOut() {
+        localFile("wss://one.example/v1/opamp")
+        opampFile("{")
+        assertEquals(WakePolicy.WHEN_CHARGING, store.load().config.wakePolicy)
+        assertTrue(store.load().config.opamp.on)
+        assertEquals("", store.opampHash("wss://one.example/v1/opamp"))
+    }
+}

@@ -22,6 +22,7 @@ import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.ConfigStore
+import dev.code6x.otelagent.config.Endpoints
 import rikka.shizuku.Shizuku
 import java.util.Date
 
@@ -106,7 +107,7 @@ class MainActivity : Activity() {
         val sb = StringBuilder()
         sb.append("Service: ").append(if (running) "running since ${time(AgentState.processStartMs)}" else "stopped").append('\n')
         sb.append("Timer: ").append(AgentState.timerMode.ifEmpty { "-" }).append('\n')
-        sb.append("Endpoint: ").append(if (loaded.config.exporter.endpoint.isEmpty()) "not set (data stays in the queue)" else loaded.config.exporter.endpoint).append('\n')
+        sb.append("Endpoint: ").append(if (loaded.config.exporter.endpoint.isEmpty()) "not set (data stays in the queue)" else Endpoints.safe(loaded.config.exporter.endpoint)).append('\n')
         sb.append("OpAMP: ").append(if (!loaded.config.opamp.on) "off" else if (running) AgentState.opampStatus else "on, not running").append('\n')
         sb.append("Shizuku: ").append(if (running) AgentState.shizuku else "-").append('\n')
         sb.append("Last export: ").append(time(AgentState.lastExportMs))
@@ -227,9 +228,15 @@ class MainActivity : Activity() {
             else -> null
         } ?: return
         setIntent(Intent(this, MainActivity::class.java))
+        val values = try {
+            ConfigLoader.preview(text)
+        } catch (e: ConfigException) {
+            notImported(e)
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("Use this config?")
-            .setMessage(text.take(4000))
+            .setMessage(if (values.length > 4000) values.take(4000) + "\n(cut here, the config sets more)" else values)
             .setPositiveButton("Import") { _, _ -> importText(text) }
             .setNegativeButton("Cancel", null)
             .show()
@@ -242,11 +249,15 @@ class MainActivity : Activity() {
             val w = if (loaded.warnings.isEmpty()) "" else "\n" + loaded.warnings.joinToString("\n")
             Toast.makeText(this, "Config imported$w", Toast.LENGTH_LONG).show()
         } catch (e: ConfigException) {
-            AlertDialog.Builder(this).setTitle("Config not imported").setMessage(e.message).setPositiveButton("OK", null).show()
+            notImported(e)
         } catch (e: java.io.IOException) {
             Toast.makeText(this, "Could not save: ${e.message}", Toast.LENGTH_LONG).show()
         }
         refresh()
+    }
+
+    private fun notImported(e: ConfigException) {
+        AlertDialog.Builder(this).setTitle("Config not imported").setMessage(e.message).setPositiveButton("OK", null).show()
     }
 
     private fun confirmReset() {
