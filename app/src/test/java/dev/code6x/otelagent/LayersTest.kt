@@ -8,6 +8,7 @@ import dev.code6x.otelagent.config.Layers
 import dev.code6x.otelagent.config.LoadedConfig
 import dev.code6x.otelagent.config.RemoteResult
 import dev.code6x.otelagent.config.SavePolicy
+import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.WakePolicy
 import org.json.JSONObject
@@ -130,6 +131,37 @@ class LayersTest {
         val l = Layers.merge(listOf(file), """{"opamp": {"enabled": false, "endpoint": "ws://other.example"}}""")
         assertTrue(l.config.opamp.on)
         assertEquals("wss://opamp.example/v1/opamp", l.config.opamp.endpoint)
+    }
+
+    @Test fun shellAccess_onlyFromTheLocalFile() {
+        fun local(value: String) = Source.LOCAL_FILE to """{"exporter": {"endpoint": "https://collector.example/v1/metrics"},
+            "opamp": {"endpoint": "wss://opamp.example/v1/opamp"}, "shell": {"access": "$value"}}"""
+        fun check(expected: ShellAccess, from: Source, l: LoadedConfig, vararg warned: String) {
+            assertEquals(expected, l.config.shellAccess)
+            assertEquals(from, source(l, "shell", "access"))
+            assertEquals(warned.map { "shell > access ($it): only the local config can set it, not used" }, l.warnings)
+        }
+        // No other layer can turn root on or off. The rest of its document is used.
+        for (value in listOf("root", "auto", "shizuku", "sudo")) {
+            val doc = """{"wake_policy": "never", "shell": {"access": "$value"}}"""
+            val managed = Source.MANAGED to Layers.managedToJson(mapOf(Layers.KEY_CONFIG_JSON to doc))!!
+            check(ShellAccess.SHIZUKU, Source.DEFAULT, Layers.merge(listOf(file, managed), doc), "managed", "OpAMP")
+            for (own in ShellAccess.entries) {
+                val l = Layers.merge(listOf(local(own.key), managed), doc)
+                check(own, Source.LOCAL_FILE, l, "managed", "OpAMP")
+                assertEquals(WakePolicy.NEVER, l.config.wakePolicy)
+                check(own, Source.LOCAL_FILE, (Layers.checkRemote(listOf(local(own.key)), doc) as RemoteResult.Applied).loaded, "OpAMP")
+            }
+        }
+        // Other shapes of the same key.
+        for (doc in listOf("""{"shell": "root"}""", """{"shell.access": "root"}""", """{"shell": {"access": {"x": "root"}}}""", """{"shell": null}""")) {
+            val l = Layers.merge(listOf(file, Source.MANAGED to doc), doc)
+            assertEquals(doc, ShellAccess.SHIZUKU, l.config.shellAccess)
+            assertEquals(doc, ShellAccess.ROOT, Layers.merge(listOf(local("root"), Source.MANAGED to doc), doc).config.shellAccess)
+        }
+        // The effective config, sent back by the server.
+        val root = Layers.merge(listOf(local("root")), null)
+        assertEquals(ShellAccess.SHIZUKU, Layers.merge(listOf(file), ConfigLoader.effectiveJson(root.entries)).config.shellAccess)
     }
 
     @Test fun opampOff_layerNotUsed() {

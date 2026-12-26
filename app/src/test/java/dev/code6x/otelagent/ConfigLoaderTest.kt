@@ -5,6 +5,7 @@ import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.CurrentUnit
 import dev.code6x.otelagent.config.SavePolicy
+import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.Compression
 import dev.code6x.otelagent.config.WakePolicy
@@ -173,6 +174,13 @@ class ConfigLoaderTest {
         assertTrue(local("""{"collectors": {"apps": {"enabled": false}}}""").warnings.isEmpty())
     }
 
+    @Test fun shellAccessValues() {
+        assertEquals(ShellAccess.SHIZUKU, local("{}").config.shellAccess)
+        for (a in ShellAccess.entries) assertEquals(a, local("""{"shell": {"access": "${a.key}"}}""").config.shellAccess)
+        for (bad in listOf("su", "Root", "")) assertRejected("""{"shell": {"access": "$bad"}}""", "shell > access: must be one of shizuku, root, auto")
+        assertRejected("""{"shell": {"access": true}}""", "must be text")
+    }
+
     @Test fun badValuesAreRejected() {
         assertRejected("not json", "not valid JSON")
         assertRejected("""{"collectors": {"battery": {"interval": 5}}}""", "from 10 to 86400")
@@ -307,6 +315,22 @@ class ConfigLoaderTest {
         assertEquals("This config sets no value.", ConfigLoader.preview("{}"))
         val e = assertThrows(ConfigException::class.java) { ConfigLoader.preview("Bearer secret") }
         assertTrue(e.message!!, e.message!!.startsWith("not valid JSON") && !e.message!!.contains("secret"))
+    }
+
+    /** Another app can send the document, and the end of a long question is cut off. */
+    @Test fun importQuestionCannotHideRoot() {
+        val root = "ROOT: with this config the app asks for root and uses it."
+        for (access in listOf("root", "auto", " ".repeat(5000) + "root", "\\n\u3000 auto")) {
+            val lines = ConfigLoader.preview(
+                """{"resource": {"device.id": "a\nshell > access = \"shizuku\""}, "x\nshell > access": 1, "shell": {"access": "$access"}}""",
+            ).lines()
+            assertEquals(root, lines[0])
+            assertEquals("resource > device.id = \"a shell > access = \"shizuku\"\"  [local file]", lines[1])
+            assertEquals("shell > access = \"${if ("auto" in access) "auto" else "root"}\"  [local file]", lines[2])
+            // One line for each warning too.
+            assertEquals(4, lines.size)
+        }
+        assertFalse(ConfigLoader.preview("""{"shell": {"access": "shizuku"}}""").contains("ROOT"))
     }
 
     /** The error of the sender for such a URL holds the whole URL, so it must not get there. */

@@ -26,10 +26,13 @@ import dev.code6x.otelagent.collect.AppNetworkHistory
 import dev.code6x.otelagent.collect.BatteryCollector
 import dev.code6x.otelagent.collect.BootCollector
 import dev.code6x.otelagent.collect.Collector
+import dev.code6x.otelagent.collect.CollectorShell
 import dev.code6x.otelagent.collect.Collectors
 import dev.code6x.otelagent.collect.ExitReasons
 import dev.code6x.otelagent.collect.LogEntry
 import dev.code6x.otelagent.collect.PhonePower
+import dev.code6x.otelagent.collect.RootShell
+import dev.code6x.otelagent.collect.ShellNotAvailable
 import dev.code6x.otelagent.collect.ShizukuShell
 import dev.code6x.otelagent.collect.states
 import dev.code6x.otelagent.collect.Metrics
@@ -42,6 +45,7 @@ import dev.code6x.otelagent.config.ConfigStore
 import dev.code6x.otelagent.config.Endpoints
 import dev.code6x.otelagent.config.ExporterConfig
 import dev.code6x.otelagent.config.LoadedConfig
+import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.OtlpEncoder
 import dev.code6x.otelagent.export.QueueSender
@@ -75,6 +79,7 @@ class AgentService : Service() {
     private lateinit var logSender: QueueSender
     private lateinit var appNetwork: AppNetworkCollector
     private lateinit var collectors: List<Collector>
+    private lateinit var shell: CollectorShell
     private lateinit var tickLock: PowerManager.WakeLock
     private lateinit var holdLock: PowerManager.WakeLock
     private lateinit var alarmIntent: PendingIntent
@@ -140,7 +145,8 @@ class AgentService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         store = ConfigStore(this)
-        collectors = Collectors.create(this) { effective }
+        shell = CollectorShell(ShizukuShell, RootShell(rootMemory(), SystemClock::elapsedRealtime, onState = ::onRoot))
+        collectors = Collectors.create(this, shell) { effective }
         val queueRoot = File(filesDir, "queue")
         metricQueue = FileQueue(File(queueRoot, "metrics"), 0, 0)
         logQueue = FileQueue(File(queueRoot, "logs"), 0, 0)
@@ -181,8 +187,9 @@ class AgentService : Service() {
         logSender.stopped = true
         cancelAlarm()
         handler.removeCallbacksAndMessages(null)
-        // On the tick thread, after an updateOpamp() that may still run there.
+        // On the tick thread, after a tick or an updateOpamp() that may still run there.
         handler.post {
+            shell.root.close()
             opamp?.stop()
             opamp = null
             AgentState.opampStatus = "off"
@@ -211,6 +218,35 @@ class AgentService : Service() {
     fun reload() {
         handler.post {
             applyConfig(store.load())
+            tick()
+        }
+    }
+
+    private fun rootMemory() = object : RootShell.Memory {
+        private val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        override var last: RootShell.State?
+            get() = prefs.getString("root_last", null).let { key -> RootShell.State.entries.firstOrNull { it.key == key } }
+            set(value) = prefs.edit().putString("root_last", value?.key).apply()
+        override var nextTryMs: Long
+            get() = prefs.getLong(ROOT_NEXT_TRY, 0)
+            set(value) = prefs.edit().putLong(ROOT_NEXT_TRY, value).apply()
+    }
+
+    /** `su` answered. */
+    private fun onRoot(state: RootShell.State) {
+        Log.i(TAG, "root shell: ${state.text}")
+        if (state != RootShell.State.READY) return
+        handler.post {
+            // Read now, not after an interval: the shell collectors had no root shell before this.
+            plan.reset(AgentConfig.SHELL_COLLECTORS)
+            tick()
+        }
+    }
+
+    /** The button on the screen: asks for root now, also when it was refused before. */
+    private fun askForRoot() {
+        handler.post {
+            shell.root.forget()
             tick()
         }
     }
@@ -317,6 +353,9 @@ class AgentService : Service() {
         val phone = BatteryCollector.power(this)
         checkSave(phone, wall)
         val wake = effective.wakePolicy.wakes(phone.charging)
+        val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
+        // Not in a tick after onDestroy: nothing would close the root shell then.
+        shell.update(loaded.config.shellAccess, shellOn && !destroyed)
         val due = plan.due(now, intervals())
         if (due.isNotEmpty()) {
             val readings = mutableListOf<Reading>()
@@ -326,8 +365,7 @@ class AgentService : Service() {
                     readings += r
                     AgentState.collectors[c.name] = AgentState.CollectorState(wall, r, null)
                     queueLogs(c.takeLogs())
-                } catch (e: ShizukuShell.NotAvailable) {
-                    // Normal without Shizuku, or after a boot before Shizuku is started again.
+                } catch (e: ShellNotAvailable) {
                     Log.w(TAG, "collector ${c.name}: ${e.message}")
                     AgentState.collectors[c.name] = AgentState.CollectorState(wall, emptyList(), e.message)
                 } catch (e: Exception) {
@@ -346,12 +384,15 @@ class AgentService : Service() {
                     AgentState.collectors[name] = AgentState.CollectorState(wall, emptyList(), e.toString())
                 }
             }
-            if (AgentConfig.SHIZUKU_COLLECTORS.any { loaded.config.collector(it).enabled }) {
+            if (shellOn && loaded.config.shellAccess != ShellAccess.SHIZUKU) {
+                readings += states(Metrics.AGENT_SHELL, "shell.state", CollectorShell.STATES, shell.states())
+            }
+            if (shellOn && shell.usesShizuku) {
                 val state = ShizukuShell.state()
                 AgentState.shizuku = state.text
                 readings += states(Metrics.AGENT_SHIZUKU, "shizuku.state", ShizukuShell.State.entries.map { it.key }, setOf(state.key))
             } else {
-                AgentState.shizuku = "not used (no Shizuku collector is on)"
+                AgentState.shizuku = if (shellOn) "not used (shell access is root)" else "not used (no shell collector is on)"
             }
             readings += Reading(Metrics.AGENT_START_TIME, (AgentState.processStartMs / 1000).toDouble())
             readings += Reading(Metrics.AGENT_QUEUE_SIZE, metricQueue.sizeBytes().toDouble())
@@ -441,6 +482,8 @@ class AgentService : Service() {
         prefs.edit().apply {
             if (now.bootCount != null) putInt("boot_count", now.bootCount) else remove("boot_count")
             putLong("boot_time", now.bootTimeS)
+            // The time counts from the boot, and a boot is a reason to try again.
+            remove(ROOT_NEXT_TRY)
         }.apply()
     }
 
@@ -559,6 +602,7 @@ class AgentService : Service() {
         const val CHANNEL = "agent"
         const val NOTIFICATION_ID = 1
         const val ACTION_RELOAD = "dev.code6x.otelagent.RELOAD"
+        private const val ROOT_NEXT_TRY = "root_next_try"
 
         @Volatile var instance: AgentService? = null
             private set
@@ -593,6 +637,10 @@ class AgentService : Service() {
         fun queueBytes(): Long? = instance?.metricQueue?.sizeBytes()
         fun queueFiles(): Int? = instance?.metricQueue?.files()?.size
         fun currentConfig(): LoadedConfig? = instance?.loaded
+
+        /** Null when the service does not run. */
+        fun rootState(): RootShell.State? = instance?.shell?.root?.state
+        fun askForRoot() = instance?.askForRoot()
 
         /** With the intervals that are in use now, also in battery save mode. */
         fun effectiveConfig(): AgentConfig? = instance?.effective

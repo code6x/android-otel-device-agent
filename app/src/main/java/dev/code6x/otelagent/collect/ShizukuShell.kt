@@ -8,7 +8,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Runs commands as the shell user through Shizuku (https://github.com/RikkaApps/Shizuku). */
-object ShizukuShell {
+object ShizukuShell : Shell {
     /** What the app can do with Shizuku now. [key] is the metric attribute value. */
     enum class State(val key: String, val text: String) {
         NOT_RUNNING("not_running", "Shizuku is not running (not installed, or not started since the last boot)"),
@@ -31,26 +31,19 @@ object ShizukuShell {
         State.NOT_RUNNING
     }
 
-    /** Thrown when a collector cannot run because Shizuku is not [State.READY]. */
-    class NotAvailable(val state: State) : IOException("not available: ${state.text}")
+    override fun check() = state().let { if (it != State.READY) throw ShellNotAvailable(it.text) }
 
-    /** Runs [cmd] (no shell; the first item is the program) and returns its standard output. */
-    fun run(vararg cmd: String, timeoutMs: Long = 10_000): String = read(*cmd, timeoutMs = timeoutMs) { it.joinToString("\n") }
-
-    /**
-     * Runs [cmd] and gives its output lines to [parse], so a long output is not held in memory.
-     * Throws [NotAvailable] when Shizuku is not ready, [IOException] on a time-out, an exit code
-     * other than 0, or a failure.
-     */
-    fun <T> read(vararg cmd: String, timeoutMs: Long = 10_000, parse: (Sequence<String>) -> T): T {
-        val s = state()
-        if (s != State.READY) throw NotAvailable(s)
+    /** Without a shell: Shizuku starts the program itself. */
+    override fun <T> read(cmd: ShellCommand, parse: (Sequence<String>) -> T): T {
+        check()
+        val name = cmd.args[0]
+        val timeoutMs = cmd.timeoutMs
         // Shizuku.newProcess is private in API 13; the service binder has the same call.
-        val service = IShizukuService.Stub.asInterface(Shizuku.getBinder()) ?: throw NotAvailable(State.NOT_RUNNING)
+        val service = IShizukuService.Stub.asInterface(Shizuku.getBinder()) ?: throw ShellNotAvailable(State.NOT_RUNNING.text)
         val process = try {
-            service.newProcess(arrayOf(*cmd), null, null)
+            service.newProcess(cmd.args.toTypedArray(), null, null)
         } catch (e: Exception) {
-            throw IOException("Shizuku could not start ${cmd[0]}: $e", e)
+            throw IOException("Shizuku could not start $name: $e", e)
         }
         try {
             process.outputStream?.close()
@@ -79,11 +72,11 @@ object ShizukuShell {
                     out.close()
                 } catch (_: IOException) {
                 }
-                throw IOException("${cmd[0]}: no answer in $timeoutMs ms")
+                throw IOException("$name: no answer in $timeoutMs ms")
             }
-            val r = result!!.getOrElse { throw IOException("${cmd[0]}: output not read: $it", it) }
+            val r = result!!.getOrElse { throw IOException("$name: output not read: $it", it) }
             val code = process.exitValue()
-            if (code != 0) throw IOException("${cmd[0]}: exit code $code")
+            if (code != 0) throw IOException("$name: exit code $code")
             return r
         } finally {
             try {

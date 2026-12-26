@@ -75,6 +75,17 @@ class ConfigStore(private val context: Context) {
         return loaded
     }
 
+    /** Sets `shell.access` in the local file; the rest of the file stays. Throws [ConfigException]; nothing changes then. */
+    fun setShellAccess(access: ShellAccess): LoadedConfig {
+        val text = if (file.exists()) file.readText() else "{}"
+        return import(ConfigLoader.parsing {
+            val doc = JSONObject(text)
+            val shell = doc.optJSONObject("shell") ?: JSONObject().also { doc.put("shell", it) }
+            shell.put("access", access.key)
+            doc.toString()
+        })
+    }
+
     fun reset() {
         file.delete()
         Log.i(TAG, "local config removed")
