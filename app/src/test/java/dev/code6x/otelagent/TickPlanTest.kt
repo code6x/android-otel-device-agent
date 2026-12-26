@@ -226,4 +226,23 @@ class TickPlanTest {
         assertTrue(q.saveMayChange(0, SaveReason.CONFIG))
         assertTrue(q.saveMayChange(1000, SaveReason.CHARGER))
     }
+
+    @Test fun aSlowReadingDoesNotMoveTheNextOne() {
+        val p = TickPlan()
+        val iv = mapOf("battery" to 60, "apps" to 60)
+        for (start in 0L..600_000L step 60_000) {
+            assertEquals(listOf("battery", "apps"), p.due(start, iv))
+            assertEquals(55_000L, p.nextDelay(start + 5000, iv, tookMs = 5000))
+        }
+    }
+
+    @Test fun readingsLongerThanTheIntervalLeaveAPause() {
+        val p = TickPlan()
+        val iv = mapOf("apps" to 10)
+        p.due(0, iv)
+        assertEquals(6000L, p.nextDelay(6000, iv, tookMs = 6000))
+        assertEquals(15_000L, p.nextDelay(15_000, iv, tookMs = 15_000))
+        assertEquals(60_000L, p.nextDelay(200_000, iv, tookMs = 200_000))
+        assertEquals("the phone slept in the middle", 1000L, p.nextDelay(7_200_000, iv, tookMs = 1000))
+    }
 }
