@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.7.0](https://github.com/code6x/android-otel-device-agent/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### New
+
+* collector environment: light, air pressure, temperature and humidity (off by default) ([#107](https://github.com/code6x/android-otel-device-agent/issues/107)) ([bd35596](https://github.com/code6x/android-otel-device-agent/commit/bd35596548bc3c351d7453d1ad51e2387971e872))
+* collector motion: how often the phone was moved (off by default) ([#108](https://github.com/code6x/android-otel-device-agent/issues/108)) ([a2945c7](https://github.com/code6x/android-otel-device-agent/commit/a2945c7ef503890ff29d5b093d37e4502f50e18e))
+* location, passive or active (off by default) ([#100](https://github.com/code6x/android-otel-device-agent/issues/100)) ([4815560](https://github.com/code6x/android-otel-device-agent/commit/48155606c317580b0ff7288484c6a8cd3722e6e5))
+* location: a new position soon after the phone has moved ([#103](https://github.com/code6x/android-otel-device-agent/issues/103)) ([5c7b351](https://github.com/code6x/android-otel-device-agent/commit/5c7b35167f44fbb7310bebb46ca09ecd84b60df9))
+
+
+### Fixed
+
+* a loose cable on a low battery no longer gives a full reading for each change ([#95](https://github.com/code6x/android-otel-device-agent/issues/95)) ([7dfd662](https://github.com/code6x/android-otel-device-agent/commit/7dfd662eae62f2bfebec458bf2762762ff74f7fd))
+* a send always ends, also when the receiver stops reading ([#97](https://github.com/code6x/android-otel-device-agent/issues/97)) ([e1d1af3](https://github.com/code6x/android-otel-device-agent/commit/e1d1af3f48a7f44caf154bdfee68e61763bfd5aa))
+* slow collectors no longer make the time between readings longer ([#106](https://github.com/code6x/android-otel-device-agent/issues/106)) ([097ac07](https://github.com/code6x/android-otel-device-agent/commit/097ac073255dfb6e5e8e088d09f113ce089ddfa8))
+
 ## [0.6.0](https://github.com/code6x/android-otel-device-agent/compare/v0.5.0...v0.6.0) (2026-12-26)
 
 
