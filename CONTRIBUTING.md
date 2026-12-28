@@ -65,4 +65,6 @@ You may use AI tools too. You answer for what you send:
 ## License
 
 By sending a pull request you agree that your change is under the
-[Apache-2.0](LICENSE) license of this project.
+[Apache-2.0](LICENSE) license of this project. The pull request form has one
+box about the license: tick it when you wrote the change, or may send it under
+this license. There is nothing to sign.
