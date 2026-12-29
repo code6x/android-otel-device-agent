@@ -18,6 +18,11 @@ Where to send, what to send and how often are settings, not code.
   A sender posts the files in order and deletes a file only after a 2xx answer.
   Files that wait go out together, up to 128 KB in one request, and fewer when
   the network is slow.
+  After a send that failed, the app waits before the next try: 30 seconds, then
+  1, 2, 4 and at most 8 minutes, from the start of one try to the next (never more
+  than half of `buffer.max_age`). On a phone that sleeps, the next try comes with the
+  first reading after that. The wait ends when a network comes back or changes, the
+  charger is connected or taken off, battery save mode starts or ends, or the config changes.
   The queue lives through network cuts and app restarts.
 - Settings come from built-in defaults and a **local config file** (JSON).
   Managed configurations and OpAMP use the same JSON shape
@@ -784,7 +789,8 @@ How the app wakes the CPU: an exact alarm (`setExactAndAllowWhileIdle`) for
 each reading, and a short wake lock until the reading is sent, for one minute at
 most. When more readings wait in the queue, the minute starts again after each
 request that took less than 10 seconds. So a receiver that answers slower than the
-readings come does not keep the CPU awake all the time. Without the
+readings come does not keep the CPU awake all the time. While the app waits after a
+failed send, the lock ends when the reading is in the queue. Without the
 "Alarms & reminders" permission (Android 12+ may not grant it), it holds a
 partial wake lock between readings instead. When it does not wake the CPU,
 the app sets no alarm and holds no wake lock, except for the start and end of

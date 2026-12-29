@@ -14,6 +14,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -51,6 +52,7 @@ import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.export.FileQueue
 import dev.code6x.otelagent.export.OtlpEncoder
 import dev.code6x.otelagent.export.QueueSender
+import dev.code6x.otelagent.export.RetryWait
 import dev.code6x.otelagent.export.SendGate
 import dev.code6x.otelagent.export.SendLock
 import dev.code6x.otelagent.export.Target
@@ -82,6 +84,9 @@ class AgentService : Service() {
     private lateinit var logQueue: FileQueue
     private lateinit var metricSender: QueueSender
     private lateinit var logSender: QueueSender
+    /** Two: the endpoints can be on two servers. */
+    private val metricWait = RetryWait(SystemClock::elapsedRealtime)
+    private val logWait = RetryWait(SystemClock::elapsedRealtime)
     private lateinit var appNetwork: AppNetworkCollector
     private lateinit var collectors: List<Collector>
     private lateinit var shell: CollectorShell
@@ -124,6 +129,8 @@ class AgentService : Service() {
             if (charging != null) lockForSend()
             handler.post {
                 if (charging != null) {
+                    // The phone may sleep for hours after this, so the reading goes out now or very late.
+                    endWaits()
                     awaitCharging(charging)
                     plan.plugChanged(SystemClock.elapsedRealtime())
                 }
@@ -141,7 +148,32 @@ class AgentService : Service() {
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = sends.request(awake = false)
+        /** The way to the internet: Wi-Fi, mobile data and so on. A VPN also has those of the network below it. Null: no internet. */
+        private var way: List<Int>? = null
+
+        override fun onAvailable(network: Network) = sendNow()
+
+        /**
+         * The same network has internet again, for example after the login page of a Wi-Fi, or a VPN has another network
+         * below it. This comes often, also for example with each new signal strength.
+         */
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            val now = if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                TRANSPORTS.filter(networkCapabilities::hasTransport) else null
+            if (now != null && now != way) sendNow()
+            way = now
+        }
+    }
+
+    /** A send that failed before may work now. */
+    private fun sendNow() {
+        endWaits()
+        sends.request(awake = false)
+    }
+
+    private fun endWaits() {
+        metricWait.end()
+        logWait.end()
     }
 
     override fun onCreate() {
@@ -294,6 +326,7 @@ class AgentService : Service() {
             q.maxBytes = cfg.buffer.maxBytes
             q.maxAgeMs = cfg.buffer.maxAgeSeconds * 1000
         }
+        for (w in listOf(metricWait, logWait)) w.configChanged(cfg.buffer.maxAgeSeconds)
         plan.reset()
         collectors.forEach { it.configChanged() }
         // The screen must not go on showing the values of a collector that is off, for example a position.
@@ -406,9 +439,11 @@ class AgentService : Service() {
         val busy = SystemClock.uptimeMillis()
         val wall = System.currentTimeMillis()
         val phone = BatteryCollector.power(this)
+        val saveBefore = saveReason
         checkSave(phone, now, wall)
         // Again here: another tick may have released it, or a timer started this one.
-        if (plan.waits) lockForSend()
+        val waited = plan.waits
+        if (waited) lockForSend()
         val wake = effective.wakePolicy.wakes(phone.charging)
         val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
         // Not in a tick after onDestroy: nothing would close the root shell then.
@@ -471,6 +506,8 @@ class AgentService : Service() {
             AgentState.lastReadingMs = wall
             Log.i(TAG, "tick: read ${due.joinToString()}; charging=${phone.charging} wake=$wake battery_save=${saveReason?.key ?: "off"}")
         }
+        // The late reading after a plug or unplug, or those of a battery save change: as in [powerReceiver].
+        if ((waited && !plan.waits) || saveReason != saveBefore) endWaits()
         // Keep the CPU awake for the send too, if this tick came by alarm.
         sends.request(awake = tickLock.isHeld)
         // From the time now: the readings, most of all those of shell collectors, can take seconds.
@@ -601,28 +638,28 @@ class AgentService : Service() {
     private fun target(url: String, exporter: ExporterConfig): Target? =
         if (url.isEmpty()) null else Target(url, exporter.headers, exporter.timeoutSeconds, exporter.compression == Compression.GZIP)
 
+    private fun nextTry(wait: RetryWait) = wait.seconds.let { if (it == 0L) "" else ", next try after $it s" }
+
     private fun drainAll() {
         try {
-            val exporter = loaded.config.exporter
-            val r = metricSender.drain(target(exporter.endpoint, exporter))
-            if (!r.idle) {
+            // The config is read inside: a change during the send ends the wait, and this one may still use the old one.
+            val r = metricWait.send { loaded.config.exporter.let { metricSender.drain(target(it.endpoint, it)) } }
+            if (r != null && !r.idle) {
                 AgentState.lastExportMs = System.currentTimeMillis()
                 AgentState.lastExportResult = r.text()
-                Log.i(TAG, "send: ${AgentState.lastExportResult}, ${r.left} files wait")
+                Log.i(TAG, "send: ${AgentState.lastExportResult}, ${r.left} files wait${nextTry(metricWait)}")
             }
-            // Read again: the config may have changed during a slow send of the metrics.
-            val logExporter = loaded.config.exporter
-            if (logExporter.logsEndpoint.isNotEmpty()) {
-                val l = logSender.drain(target(logExporter.logsEndpoint, logExporter))
-                if (!l.idle) {
+            if (loaded.config.exporter.logsEndpoint.isNotEmpty()) {
+                val l = logWait.send { loaded.config.exporter.let { logSender.drain(target(it.logsEndpoint, it)) } }
+                if (l != null && !l.idle) {
                     AgentState.lastLogExportMs = System.currentTimeMillis()
                     AgentState.lastLogExportResult = l.text()
-                    Log.i(TAG, "send logs: ${AgentState.lastLogExportResult}, ${l.left} files wait")
+                    Log.i(TAG, "send logs: ${AgentState.lastLogExportResult}, ${l.left} files wait${nextTry(logWait)}")
                 }
             }
             AgentState.queueFiles = metricQueue.files().size
             AgentState.queueBytes = metricQueue.sizeBytes()
-            if (r.sent > 0 || r.error != null) opamp?.updateHealth()
+            if (r != null && (r.sent > 0 || r.error != null)) opamp?.updateHealth()
         } catch (e: Exception) {
             // Only the type: the message can hold a header value.
             Log.e(TAG, "send failed: ${e.javaClass.name}")
@@ -659,6 +696,10 @@ class AgentService : Service() {
         const val NOTIFICATION_ID = 1
         const val ACTION_RELOAD = "dev.code6x.otelagent.RELOAD"
         private const val ROOT_NEXT_TRY = "root_next_try"
+        private val TRANSPORTS = listOf(
+            NetworkCapabilities.TRANSPORT_CELLULAR, NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_BLUETOOTH,
+            NetworkCapabilities.TRANSPORT_ETHERNET, NetworkCapabilities.TRANSPORT_VPN,
+        )
 
         @Volatile var instance: AgentService? = null
             private set
