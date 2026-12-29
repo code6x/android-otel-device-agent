@@ -18,9 +18,11 @@ Where to send, what to send and how often are settings, not code.
   A sender posts the files in order and deletes a file only after a 2xx answer.
   Files that wait go out together, up to 128 KB in one request, and fewer when
   the network is slow.
-  After a send that failed, the app waits before it tries again: 30 seconds, then
-  1, 2, 4 and 8 minutes, and then 15 minutes each time. A good send, a network
-  that comes back or changes, and a new config end the wait.
+  After a send that failed, the app waits before the next try: 30 seconds, then
+  1, 2, 4 and at most 8 minutes, from the start of one try to the next (never more
+  than half of `buffer.max_age`). On a phone that sleeps, the next try comes with the
+  first reading after that. The wait ends when a network comes back or changes, the
+  charger is connected or taken off, battery save mode starts or ends, or the config changes.
   The queue lives through network cuts and app restarts.
 - Settings come from built-in defaults and a **local config file** (JSON).
   Managed configurations and OpAMP use the same JSON shape

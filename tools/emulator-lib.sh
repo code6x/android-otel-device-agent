@@ -125,7 +125,8 @@ after_update() {
   check "the config file is the same" [ -n "$before" -a "$before" = "$(config)" ]
 
   "$@"
-  check "the waiting data is sent after the network is back" until_true 60 sent
+  # Long: after failed sends the app waits before the next try, and iptables is no change of the network for it.
+  check "the waiting data is sent after the network is back" until_true 150 sent
   check "new readings arrive" until_true 60 arrived 2 "$updated"
   each_once
   gap=$(awk 'NR > 1 && $1 - last > gap { gap = $1 - last } { last = $1 } END { print int(gap / 1000) }' "$T/readings")

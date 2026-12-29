@@ -129,6 +129,8 @@ class AgentService : Service() {
             if (charging != null) lockForSend()
             handler.post {
                 if (charging != null) {
+                    // The phone may sleep for hours after this, so the reading goes out now or very late.
+                    endWaits()
                     awaitCharging(charging)
                     plan.plugChanged(SystemClock.elapsedRealtime())
                 }
@@ -146,25 +148,32 @@ class AgentService : Service() {
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        /** Android reached the internet over the network in use. */
-        private var validated = false
+        /** The way to the internet: Wi-Fi, mobile data and so on. A VPN also has those of the network below it. Null: no internet. */
+        private var way: List<Int>? = null
 
         override fun onAvailable(network: Network) = sendNow()
 
-        /** Comes often, for example with each new signal strength. */
+        /**
+         * The same network has internet again, for example after the login page of a Wi-Fi, or a VPN has another network
+         * below it. This comes often, also for example with each new signal strength.
+         */
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            val now = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            // The same network has internet again, for example after the login page of a Wi-Fi.
-            if (now && !validated) sendNow()
-            validated = now
+            val now = if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                TRANSPORTS.filter(networkCapabilities::hasTransport) else null
+            if (now != null && now != way) sendNow()
+            way = now
         }
     }
 
     /** A send that failed before may work now. */
     private fun sendNow() {
+        endWaits()
+        sends.request(awake = false)
+    }
+
+    private fun endWaits() {
         metricWait.end()
         logWait.end()
-        sends.request(awake = false)
     }
 
     override fun onCreate() {
@@ -317,8 +326,7 @@ class AgentService : Service() {
             q.maxBytes = cfg.buffer.maxBytes
             q.maxAgeMs = cfg.buffer.maxAgeSeconds * 1000
         }
-        metricWait.end()
-        logWait.end()
+        for (w in listOf(metricWait, logWait)) w.configChanged(cfg.buffer.maxAgeSeconds)
         plan.reset()
         collectors.forEach { it.configChanged() }
         // The screen must not go on showing the values of a collector that is off, for example a position.
@@ -405,6 +413,7 @@ class AgentService : Service() {
             queueLogs(listOf(l))
             collectors.forEach { it.configChanged() }
             lockForSend()
+            endWaits()
         }
         // commit, not apply: the process may be killed at any time, and then the record would be sent twice.
         if (on != last) prefs.edit().putString("battery_save", on?.key).commit()
@@ -630,17 +639,15 @@ class AgentService : Service() {
 
     private fun drainAll() {
         try {
-            val exporter = loaded.config.exporter
-            val r = metricWait.send { metricSender.drain(target(exporter.endpoint, exporter)) }
+            // The config is read inside: a change during the send ends the wait, and this one may still use the old one.
+            val r = metricWait.send { loaded.config.exporter.let { metricSender.drain(target(it.endpoint, it)) } }
             if (r != null && !r.idle) {
                 AgentState.lastExportMs = System.currentTimeMillis()
                 AgentState.lastExportResult = r.text()
                 Log.i(TAG, "send: ${AgentState.lastExportResult}, ${r.left} files wait${nextTry(metricWait)}")
             }
-            // Read again: the config may have changed during a slow send of the metrics.
-            val logExporter = loaded.config.exporter
-            if (logExporter.logsEndpoint.isNotEmpty()) {
-                val l = logWait.send { logSender.drain(target(logExporter.logsEndpoint, logExporter)) }
+            if (loaded.config.exporter.logsEndpoint.isNotEmpty()) {
+                val l = logWait.send { loaded.config.exporter.let { logSender.drain(target(it.logsEndpoint, it)) } }
                 if (l != null && !l.idle) {
                     AgentState.lastLogExportMs = System.currentTimeMillis()
                     AgentState.lastLogExportResult = l.text()
@@ -686,6 +693,10 @@ class AgentService : Service() {
         const val NOTIFICATION_ID = 1
         const val ACTION_RELOAD = "dev.code6x.otelagent.RELOAD"
         private const val ROOT_NEXT_TRY = "root_next_try"
+        private val TRANSPORTS = listOf(
+            NetworkCapabilities.TRANSPORT_CELLULAR, NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_BLUETOOTH,
+            NetworkCapabilities.TRANSPORT_ETHERNET, NetworkCapabilities.TRANSPORT_VPN,
+        )
 
         @Volatile var instance: AgentService? = null
             private set

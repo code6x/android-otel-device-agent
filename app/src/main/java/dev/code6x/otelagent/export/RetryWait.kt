@@ -14,9 +14,12 @@ class RetryWait(private val clock: () -> Long) {
     /** Counts the calls of [end]. */
     private var ends = 0
 
+    /** No wait is longer than this. */
+    private var longestSeconds = Long.MAX_VALUE
+
     /** How long the next send waits, counted from the start of the last one. */
     val seconds: Long
-        @Synchronized get() = if (failures == 0) 0 else STEPS_SECONDS[minOf(failures, STEPS_SECONDS.size) - 1]
+        @Synchronized get() = if (failures == 0) 0 else minOf(STEPS_SECONDS[minOf(failures, STEPS_SECONDS.size) - 1], longestSeconds)
 
     /** Runs [drain], or returns null when it is too early. For one thread. */
     fun send(drain: () -> SendResult): SendResult? {
@@ -43,6 +46,13 @@ class RetryWait(private val clock: () -> Long) {
         ends++
     }
 
+    /** A new config. The queue drops data that is older than [maxAgeSeconds]: it must not get so old during a wait. */
+    @Synchronized
+    fun configChanged(maxAgeSeconds: Long) {
+        longestSeconds = maxAgeSeconds / 2
+        end()
+    }
+
     private fun failed(result: SendResult?, start: Long) {
         lastTryMs = start
         failures = when {
@@ -54,7 +64,11 @@ class RetryWait(private val clock: () -> Long) {
     }
 
     companion object {
-        val STEPS_SECONDS = listOf(30L, 60, 120, 240, 480, 900)
+        /**
+         * The last one holds for all later tries. It is not longer, because on a phone that sleeps a send can only
+         * start with a reading: with readings every 5 minutes, 8 minutes are 10, and 15 minutes could be 20.
+         */
+        val STEPS_SECONDS = listOf(30L, 60, 120, 240, 480)
 
         /** A timer that comes a little early must not make the wait one more interval longer. */
         const val EARLY_MS = 5_000L

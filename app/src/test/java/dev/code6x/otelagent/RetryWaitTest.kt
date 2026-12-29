@@ -9,6 +9,7 @@ import dev.code6x.otelagent.export.Target
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -35,8 +36,8 @@ class RetryWaitTest {
     }
 
     @Test fun theTriesBecomeFewerUpToTheLongestWait() {
-        assertEquals(listOf(0L, 30, 90, 210, 450, 930, 1830, 2730), tries(60) { blocked })
-        assertEquals(900, wait.seconds)
+        assertEquals(listOf(0L, 30, 90, 210, 450, 930, 1410, 1890, 2370), tries(47) { blocked })
+        assertEquals(480, wait.seconds)
     }
 
     @Test fun aGoodSendEndsTheWait() {
@@ -98,10 +99,41 @@ class RetryWaitTest {
     @Test fun noDataIsLostWhileTheReceiverIsGone() {
         var back = false
         val (q, sender) = sender(9) { _, _ -> if (back) 200 else throw UnknownHostException("example.com") }
-        assertEquals(8, tries(60) { sender.drain(target) }.size)
+        tries(60) { sender.drain(target) }
         assertEquals(9, q.files().size)
         back = true
-        assertEquals("at the latest after the longest wait", listOf(9), tries(15) { sender.drain(target) }.map { 9 - q.files().size }.take(1))
+        val sent = mutableListOf<Int>()
+        val seconds = tries(8) { sender.drain(target).also { sent += it.sent } }
+        assertEquals("all in the first try", 9, sent.first())
+        assertTrue("$seconds", seconds.first() < 480)
+    }
+
+    /** The CPU wakes only for the readings, and the send starts after them: not always at the same second. */
+    @Test fun aSleepingPhoneNeverWaitsLongerThanAQuarterOfAnHour() {
+        for (interval in listOf(60, 300, 420, 600, 840, 900)) {
+            wait.end()
+            val tries = mutableListOf<Long>()
+            repeat(4 * 3600 / interval) {
+                val late = if (it % 2 == 0) 8_000 else 1_000
+                now += late
+                wait.send { tries += now; blocked }
+                now += interval * 1000L - late
+            }
+            val longest = tries.zipWithNext { a, b -> b - a }.max()
+            assertTrue("readings every $interval s: $longest ms", longest <= 15 * 60_000 + 7_000)
+        }
+    }
+
+    @Test fun noDataGetsTooOldDuringAWait() {
+        wait.configChanged(maxAgeSeconds = 300)
+        tries(60) { blocked }
+        assertEquals(150, wait.seconds)
+        wait.configChanged(maxAgeSeconds = 60)
+        assertEquals("a new config ends the wait", good, wait.send { good })
+        assertEquals("as often as the service asks", 20, tries(10) { blocked }.size)
+        wait.configChanged(maxAgeSeconds = 604_800)
+        tries(60) { blocked }
+        assertEquals(480, wait.seconds)
     }
 
     /** A slow network first gets smaller requests, with no longer wait. Only when one file is too much, it waits. */
