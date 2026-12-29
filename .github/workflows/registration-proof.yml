@@ -1,0 +1,64 @@
+# One time only (#122): signs a small APK that proves to Google that we own the release key.
+# Removed again when the package name is registered.
+name: Registration proof
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only main may use this environment.
+    environment: release
+    steps:
+      - name: Build, sign and encrypt
+        env:
+          # The certificate of all releases. It is public: every APK holds it.
+          CERT_SHA256: 206747b5d1d1198b6776a480735e16ab48d6dc5f5f3a5d5fe015ae682abb1220
+          # The code from Google, and the password for the encrypted result.
+          PROOF_SNIPPET: ${{ secrets.PROOF_SNIPPET }}
+          PROOF_PASSWORD: ${{ secrets.PROOF_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in PROOF_SNIPPET PROOF_PASSWORD KEYSTORE_B64; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set"; exit 1; }
+          done
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          PLATFORM="$(ls "$ANDROID_HOME"/platforms/android-3[5-9]/android.jar | sort -V | tail -1)"
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          umask 077
+          mkdir "$WORK/assets" out
+
+          # No code, and version 1: Android never installs it over the app.
+          cat > "$WORK/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.code6x.otelagent">
+              <application android:hasCode="false" android:label="Registration proof" />
+          </manifest>
+          XML
+          printf '%s' "$PROOF_SNIPPET" > "$WORK/assets/adi-registration.properties"
+          "$TOOLS/aapt2" link -o "$WORK/unaligned.apk" -I "$PLATFORM" --manifest "$WORK/AndroidManifest.xml" \
+            -A "$WORK/assets" --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name 0.0.1
+          "$TOOLS/zipalign" 4 "$WORK/unaligned.apk" "$WORK/unsigned.apk"
+
+          base64 -d <<< "$KEYSTORE_B64" > "$WORK/release.jks"
+          "$TOOLS/apksigner" sign --ks "$WORK/release.jks" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" \
+            --key-pass env:KEY_PASSWORD --v4-signing-enabled false --out "$WORK/proof.apk" "$WORK/unsigned.apk"
+          "$TOOLS/apksigner" verify --print-certs "$WORK/proof.apk" | tee "$WORK/certs.txt"
+          grep -q "certificate SHA-256 digest: $CERT_SHA256\$" "$WORK/certs.txt" || { echo "::error::signed with another key"; exit 1; }
+
+          # Anyone can download the artifacts of a public repository.
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:PROOF_PASSWORD -in "$WORK/proof.apk" -out out/proof.apk.enc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: registration-proof
+          path: out/
+          if-no-files-found: error
+          retention-days: 1
