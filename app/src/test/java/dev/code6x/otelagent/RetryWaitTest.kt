@@ -1,0 +1,127 @@
+package dev.code6x.otelagent
+
+import dev.code6x.otelagent.export.FileQueue
+import dev.code6x.otelagent.export.Poster
+import dev.code6x.otelagent.export.QueueSender
+import dev.code6x.otelagent.export.RetryWait
+import dev.code6x.otelagent.export.SendResult
+import dev.code6x.otelagent.export.Target
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+
+class RetryWaitTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private var now = 5_000_000L
+    private val wait = RetryWait { now }
+    private val blocked = SendResult(0, 0, 9, "no way", blocked = true)
+    private val good = SendResult(9, 0, 0, null)
+
+    /** Asks each 30 seconds for [minutes], as the service does. Returns the seconds of the tries, from now. */
+    private fun tries(minutes: Int, result: () -> SendResult): List<Long> {
+        val start = now
+        val out = mutableListOf<Long>()
+        repeat(minutes * 2) {
+            wait.send { out += (now - start) / 1000; result() }
+            now += 30_000
+        }
+        return out
+    }
+
+    @Test fun theTriesBecomeFewerUpToTheLongestWait() {
+        assertEquals(listOf(0L, 30, 90, 210, 450, 930, 1830, 2730), tries(60) { blocked })
+        assertEquals(900, wait.seconds)
+    }
+
+    @Test fun aGoodSendEndsTheWait() {
+        tries(10) { blocked }
+        now += 900_000
+        wait.send { good }
+        assertEquals(0, wait.seconds)
+        assertEquals("each time again", listOf(0L, 30, 60, 90), tries(2) { good })
+    }
+
+    @Test fun aChangeEndsTheWait() {
+        tries(60) { blocked }
+        assertNull(wait.send { good })
+        wait.end()
+        assertEquals("from the start again", listOf(0L, 30, 90), tries(3) { blocked })
+    }
+
+    /** The send still runs on the old network when the new one comes. */
+    @Test fun aChangeDuringAFailedSendCounts() {
+        tries(60) { blocked }
+        now += 900_000
+        wait.send { wait.end(); blocked }
+        assertEquals(good, wait.send { good })
+    }
+
+    @Test fun theWaitCountsFromTheStartOfTheSend() {
+        wait.send { now += 25_000; blocked }
+        assertEquals(good, wait.send { good })
+    }
+
+    /** Files went out before the failure: the receiver was there a moment ago. */
+    @Test fun aSendThatDidSomethingStartsTheWaitFromTheShortest() {
+        tries(60) { blocked }
+        now += 900_000
+        wait.send { SendResult(3, 0, 6, "HTTP 503", blocked = true) }
+        assertEquals(30, wait.seconds)
+        now += 30_000
+        wait.send { SendResult(0, 1, 6, "HTTP 503", blocked = true) }
+        assertEquals(30, wait.seconds)
+    }
+
+    @Test fun anExceptionWaitsToo() {
+        repeat(2) {
+            assertThrows(IllegalArgumentException::class.java) { wait.send { throw IllegalArgumentException("a header") } }
+            now += 30_000
+        }
+        assertEquals(60, wait.seconds)
+        assertNull(wait.send { good })
+    }
+
+    private fun sender(files: Int, poster: Poster): Pair<FileQueue, QueueSender> {
+        val q = FileQueue(tmp.newFolder(), 1_000_000, 3_600_000_000) { now }
+        repeat(files) { q.add(byteArrayOf(1)); now++ }
+        return q to QueueSender(q, poster)
+    }
+
+    private val target = Target("http://example.com/v1/metrics", emptyMap(), 5)
+
+    @Test fun noDataIsLostWhileTheReceiverIsGone() {
+        var back = false
+        val (q, sender) = sender(9) { _, _ -> if (back) 200 else throw UnknownHostException("example.com") }
+        assertEquals(8, tries(60) { sender.drain(target) }.size)
+        assertEquals(9, q.files().size)
+        back = true
+        assertEquals("at the latest after the longest wait", listOf(9), tries(15) { sender.drain(target) }.map { 9 - q.files().size }.take(1))
+    }
+
+    /** A slow network first gets smaller requests, with no longer wait. Only when one file is too much, it waits. */
+    @Test fun aSmallerRequestIsTriedSoon() {
+        val sizes = mutableListOf<Int>()
+        val (_, sender) = sender(8) { _, body -> sizes += body.size; throw SocketTimeoutException() }
+        assertEquals(listOf(0L, 30, 60, 90, 120, 180, 300), tries(6) { sender.drain(target) })
+        assertEquals(listOf(8, 4, 2, 1, 1, 1, 1), sizes)
+    }
+
+    @Test fun aReceiverThatRefusesWaitsLonger() {
+        val (q, sender) = sender(1) { _, _ -> 401 }
+        assertEquals(listOf(0L, 30, 90), tries(3) { sender.drain(target) })
+        assertEquals(1, q.files().size)
+    }
+
+    /** Without an endpoint nothing is tried, and nothing waits when there is one. */
+    @Test fun noEndpointIsNoFailure() {
+        val (_, sender) = sender(1) { _, _ -> 200 }
+        wait.send { sender.drain(null) }
+        assertEquals(1, wait.send { sender.drain(target) }?.sent)
+    }
+}

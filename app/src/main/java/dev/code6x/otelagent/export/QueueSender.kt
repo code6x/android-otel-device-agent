@@ -56,7 +56,8 @@ enum class SendFailure(val key: String) {
     }
 }
 
-data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error: String?) {
+/** [blocked]: a failure ended the send, and the next one would send the same again, not less at once. See [RetryWait]. */
+data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error: String?, val blocked: Boolean = false) {
     /** Nothing waited and nothing went wrong. */
     val idle get() = sent == 0 && dropped == 0 && error == null
 
@@ -67,7 +68,8 @@ data class SendResult(val sent: Int, val dropped: Int, val left: Int, val error:
  * Sends the queue in order, oldest first. Files that wait go out together: a request is one protobuf
  * message with a list, so the bodies one after the other are one request with all of their items.
  *
- * Stops at the first failure, so the order is kept and nothing is lost; the next call tries again.
+ * Stops at the first failure, so the order is kept and nothing is lost; the next call tries again. How soon
+ * that is, [RetryWait] says.
  */
 class QueueSender(
     private val queue: FileQueue,
@@ -112,6 +114,7 @@ class QueueSender(
         var sent = 0
         var dropped = 0
         var error: String? = null
+        var blocked = false
         val waiting = ArrayDeque(queue.files())
         while (!stopped) {
             val files = mutableListOf<File>()
@@ -120,6 +123,7 @@ class QueueSender(
             } catch (e: IOException) {
                 error = "${e.javaClass.simpleName}: ${e.message}"
                 onFailure(SendFailure.OTHER)
+                blocked = true
                 break
             }
             if (files.isEmpty()) break
@@ -129,7 +133,7 @@ class QueueSender(
                 error = "${e.javaClass.simpleName}: ${e.message}"
                 onFailure(SendFailure.of(e))
                 // Without a connection nothing was sent. Else it may be too much for a slow network or a proxy.
-                if (e !is UnknownHostException && e !is ConnectException) sendLess(files)
+                blocked = e is UnknownHostException || e is ConnectException || !sendLess(files)
                 break
             } catch (e: RuntimeException) {
                 // For example a header that Java does not take.
@@ -163,12 +167,12 @@ class QueueSender(
                 else -> {
                     error = "HTTP $code"
                     onFailure(SendFailure.of(code))
-                    sendLess(files)
+                    blocked = !sendLess(files)
                     break
                 }
             }
         }
-        return SendResult(sent, dropped, queue.files().size, error)
+        return SendResult(sent, dropped, queue.files().size, error, blocked)
     }
 
     /** Moves the next files from [waiting] to [files] and returns their bodies, one after the other. */
@@ -196,9 +200,11 @@ class QueueSender(
         return out.toByteArray()
     }
 
-    private fun sendLess(files: List<File>) {
+    /** After [files] failed together. False: it was one file, so the next request is not smaller. */
+    private fun sendLess(files: List<File>): Boolean {
         maxFiles = maxOf(files.size / 2, 1)
         goodSends = 0
+        return files.size > 1
     }
 
     companion object {
