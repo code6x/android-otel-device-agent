@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/code6x/android-otel-device-agent/compare/v0.7.0...v0.8.0) (2026-12-29)
+
+
+### New
+
+* collector battery_capacity: how much charge the battery can still hold (off by default) ([#112](https://github.com/code6x/android-otel-device-agent/issues/112)) ([ddc10e2](https://github.com/code6x/android-otel-device-agent/commit/ddc10e23e6fe014930218a5a1901fa4287407572))
+* self-update from GitHub Releases (off by default) ([#118](https://github.com/code6x/android-otel-device-agent/issues/118)) ([b0b4265](https://github.com/code6x/android-otel-device-agent/commit/b0b4265140c05e20b6d69fab9df3eb22889097f4))
+
 ## [0.7.0](https://github.com/code6x/android-otel-device-agent/compare/v0.6.0...v0.7.0) (2026-12-26)
 
 
