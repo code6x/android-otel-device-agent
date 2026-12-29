@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/code6x/android-otel-device-agent/compare/v0.8.0...v0.8.1) (2026-12-29)
+
+
+### Fixed
+
+* try less often while the receiver cannot be reached ([#126](https://github.com/code6x/android-otel-device-agent/issues/126)) ([a498899](https://github.com/code6x/android-otel-device-agent/commit/a498899bd94b65e1e3869d11e769af9243198d0a))
+
 ## [0.8.0](https://github.com/code6x/android-otel-device-agent/compare/v0.7.0...v0.8.0) (2026-12-29)
 
 
