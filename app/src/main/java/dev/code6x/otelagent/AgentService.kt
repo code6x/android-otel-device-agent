@@ -413,7 +413,6 @@ class AgentService : Service() {
             queueLogs(listOf(l))
             collectors.forEach { it.configChanged() }
             lockForSend()
-            endWaits()
         }
         // commit, not apply: the process may be killed at any time, and then the record would be sent twice.
         if (on != last) prefs.edit().putString("battery_save", on?.key).commit()
@@ -440,9 +439,11 @@ class AgentService : Service() {
         val busy = SystemClock.uptimeMillis()
         val wall = System.currentTimeMillis()
         val phone = BatteryCollector.power(this)
+        val saveBefore = saveReason
         checkSave(phone, now, wall)
         // Again here: another tick may have released it, or a timer started this one.
-        if (plan.waits) lockForSend()
+        val waited = plan.waits
+        if (waited) lockForSend()
         val wake = effective.wakePolicy.wakes(phone.charging)
         val shellOn = AgentConfig.SHELL_COLLECTORS.any { loaded.config.collector(it).enabled }
         // Not in a tick after onDestroy: nothing would close the root shell then.
@@ -505,6 +506,8 @@ class AgentService : Service() {
             AgentState.lastReadingMs = wall
             Log.i(TAG, "tick: read ${due.joinToString()}; charging=${phone.charging} wake=$wake battery_save=${saveReason?.key ?: "off"}")
         }
+        // The late reading after a plug or unplug, or those of a battery save change: as in [powerReceiver].
+        if ((waited && !plan.waits) || saveReason != saveBefore) endWaits()
         // Keep the CPU awake for the send too, if this tick came by alarm.
         sends.request(awake = tickLock.isHeld)
         // From the time now: the readings, most of all those of shell collectors, can take seconds.
