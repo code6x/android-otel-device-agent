@@ -4,6 +4,11 @@
     <string name="channel_name">Telemetry service</string>
     <string name="notification_text">Reads device health and sends it over OTLP</string>
     <string name="notification_text_location">Reads device health and the location of this phone, and sends them over OTLP</string>
+    <string name="update_channel_name">Updates of this app</string>
+    <string name="update_new">Version %s is available</string>
+    <string name="update_new_text">Tap to open its release page</string>
+    <string name="update_ready">Version %s is ready to install</string>
+    <string name="update_ready_text">Tap to install it. Android asks you first</string>
 
     <!-- Managed configurations (res/xml/app_restrictions.xml) -->
     <string name="r_config_json">Config (JSON)</string>

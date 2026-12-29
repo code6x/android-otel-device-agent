@@ -29,7 +29,8 @@ OTLP receiver. What it does for users is in `README.md`.
 
 - `app/src/main/java/dev/code6x/otelagent/`: the service (`AgentService.kt`),
   the screen (`MainActivity.kt`), the setup checklist (`Setup.kt`), OpAMP
-  (`OpampAgent.kt`).
+  (`OpampAgent.kt`), the self-update (`SelfUpdate.kt`, `UpdateSource.kt`,
+  `UpdateJob.kt`, `Updater.kt`).
   - `collect/`: one collector per area; the shell collectors with their parsers,
     fixed commands (`Shell.kt`) and two ways to run them (Shizuku, root).
   - `config/`: config shape, layers (defaults, file, managed, OpAMP), loader.

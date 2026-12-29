@@ -40,8 +40,59 @@ after an app update and after Android stopped it: see
 
 ## Updates
 
-The app does not look for new versions.
-[Obtainium](https://github.com/ImranR98/Obtainium) can. On a phone that has it, open
+By itself the app does not look for new versions. Choose one of two ways:
+
+- [Self-update](#self-update): the app installs its new versions. Allow it once, and on
+  Android 12 and newer an update needs no tap. So it fits phones that nobody touches.
+- [Obtainium](#obtainium): another app does it. Only on Android 12 and 13 can it update without a tap.
+
+### Self-update
+
+The app can update itself from
+[GitHub Releases](https://github.com/code6x/android-otel-device-agent/releases). This is
+**off by default**. Turn it on in the config:
+
+```json
+{ "self_update": { "mode": "install" } }
+```
+
+| `self_update.mode` | What it does |
+|---|---|
+| `off` (**default**) | The app never looks for a new version by itself |
+| `notify` | One notification for each new version. A tap opens its release page |
+| `install` | Downloads the new version and installs it |
+
+**With a mode other than `off`, the app talks to GitHub,** which then sees the IP address of
+the phone. It sends nothing else about the phone.
+
+- **When:** from **Start** until **Stop**, once in `self_update.interval` (a day), when the battery and
+  the free storage are not low. A metered network, for example mobile data, is used only with `self_update.metered`.
+- **What:** the newest release that is not a pre-release. The address is fixed in the app. Before
+  the install the app compares the size and the sha256 with those from GitHub, and checks that it is the
+  same app in a higher version. Android itself refuses an APK with another signing key.
+- **How:** allow **Install unknown apps** for this app ([setup checklist](#setup-checklist)). On Android 12
+  and newer the update then needs no tap. On Android 8 to 11, or without this setting, a notification
+  opens Android's own question. Only Android decides this, so it can ask in other cases too. When you
+  remove the notification, the next check shows it again. After a restart of the phone or of the app this
+  needs a new download.
+- **After it** the service starts again by itself, with the same config and the data that waits.
+- **When it does not work,** the old version goes on, and the app screen says why. After three downloads
+  of one version that did not lead to an update, the app waits a week before each new try. A download
+  that the network broke, or for which Android asked you, does not count. After you said no, only the
+  button tries this version again.
+
+The app has the Android permissions for this in every mode, but Android installs nothing from it until you
+allow **Install unknown apps**: without it, Android's question first leads you to this setting.
+
+The button **Check for update** on the app screen works in every mode, also `off`, and on every network.
+It asks GitHub once, and offers to install a newer version or to open its release page.
+
+Managed configurations (`config_json`) and OpAMP can also set `self_update`. They cannot change where the
+update comes from. Leave it `off` when another app or a device admin updates this app.
+
+### Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium) is another app that updates this one. On a phone that has it, open
 **[Add this app to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/code6x/android-otel-device-agent)**,
 or tap **Add** in Obtainium and paste `https://github.com/code6x/android-otel-device-agent`.
 Keep **Include prereleases** off and tap **Add**. Tap **Update** to install a new version: the
@@ -330,7 +381,8 @@ default. Example (all keys):
     "interval": 900,
     "wake_policy": "never"
   },
-  "opamp": { "enabled": true, "endpoint": "wss://opamp.example.com/v1/opamp" }
+  "opamp": { "enabled": true, "endpoint": "wss://opamp.example.com/v1/opamp" },
+  "self_update": { "mode": "off", "interval": 86400, "metered": false }
 }
 ```
 
@@ -367,9 +419,12 @@ default. Example (all keys):
 | `battery_save.wake_policy` | `never` | Used in place of `wake_policy` in this mode. `always` keeps the readings on time, and costs more |
 | `opamp.enabled` | `true` | `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
 | `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
+| `self_update.mode` | `off` | [Self-update](#self-update) from GitHub. `off`, `notify` (a notification when there is a new version) or `install` (download and install it) |
+| `self_update.interval` | `86400` | Seconds between two checks, 3600–604800. Android chooses the moment, so a check can come later |
+| `self_update.metered` | `false` | `true`: also use a metered network, for example mobile data |
 
 A wrong value (a bad type, a number out of range, an unknown `wake_policy`,
-`battery_save.policy`, `compression`, `current_unit` or `shell.access`, or an invalid `backfill_start` date)
+`battery_save.policy`, `compression`, `current_unit`, `shell.access` or `self_update.mode`, or an invalid `backfill_start` date)
 rejects the whole import, and the config in use stays as it was. An unknown
 key is ignored with a warning.
 
@@ -800,6 +855,8 @@ the Android screen for each item where one exists.
   `battery_save.wake_policy` is not `never` (Android 12+; on Android 14+ the user
   must allow it).
 - **Location allowed all the time**, when the collector [`location`](#location-optional) is on.
+- **Install unknown apps** allowed for this app, when `self_update.mode` is `install`
+  ([Self-update](#self-update)).
 - **OnePlus / OPPO** (OxygenOS, ColorOS): App info → Battery → **Allow
   background activity**. Without it the spike's app was frozen 2 minutes after
   start, even with a foreground service; the Doze allow-list did not help.

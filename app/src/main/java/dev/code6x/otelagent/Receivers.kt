@@ -19,11 +19,12 @@ class TickReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        if (!AgentService.wanted(context)) return
         try {
-            AgentService.start(context)
+            if (AgentService.wanted(context)) AgentService.start(context)
         } catch (e: IllegalStateException) {
             Log.e(AgentService.TAG, "could not start the service after ${intent.action}", e)
+        } finally {
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.replaced(context)
         }
     }
 }

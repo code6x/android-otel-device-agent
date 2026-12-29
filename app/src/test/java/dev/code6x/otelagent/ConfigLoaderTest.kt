@@ -6,9 +6,11 @@ import dev.code6x.otelagent.config.ConfigException
 import dev.code6x.otelagent.config.ConfigLoader
 import dev.code6x.otelagent.config.CurrentUnit
 import dev.code6x.otelagent.config.SavePolicy
+import dev.code6x.otelagent.config.SelfUpdateConfig
 import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.config.Source
 import dev.code6x.otelagent.config.Compression
+import dev.code6x.otelagent.config.UpdateMode
 import dev.code6x.otelagent.config.WakePolicy
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -114,6 +116,22 @@ class ConfigLoaderTest {
         assertEquals(WakePolicy.WHEN_CHARGING, local("""{"wake_policy": "when_charging"}""").config.wakePolicy)
         assertEquals(WakePolicy.ALWAYS, local("""{"wake_policy": "always"}""").config.wakePolicy)
         assertRejected("""{"wake_policy": "sometimes"}""", "wake_policy")
+    }
+
+    @Test fun selfUpdateValues() {
+        fun update(json: String) = local("""{"self_update": $json}""").also { assertTrue(it.warnings.isEmpty()) }.config.selfUpdate
+        assertEquals(SelfUpdateConfig(UpdateMode.OFF, 86400, false), update("{}"))
+        assertEquals(SelfUpdateConfig(UpdateMode.NOTIFY, 3600, true), update("""{"mode": "notify", "interval": 3600, "metered": true}"""))
+        assertEquals(SelfUpdateConfig(UpdateMode.INSTALL, 604800, false), update("""{"mode": "install", "interval": 604800}"""))
+        for ((json, message) in listOf(
+            """{"mode": "on"}""" to "self_update > mode: must be one of off, notify, install",
+            """{"mode": true}""" to "self_update > mode: must be text",
+            """{"interval": 3599}""" to "self_update > interval: must be from 3600 to 604800",
+            """{"interval": 604801}""" to "self_update > interval: must be from 3600 to 604800",
+            """{"metered": "yes"}""" to "self_update > metered: must be true or false",
+        )) {
+            assertRejected("""{"self_update": $json}""", message)
+        }
     }
 
     @Test fun batterySaveValues() {

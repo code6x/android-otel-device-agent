@@ -13,6 +13,7 @@ import android.provider.Settings
 import dev.code6x.otelagent.collect.LocationCollector
 import dev.code6x.otelagent.config.AgentConfig
 import dev.code6x.otelagent.config.LocationConfig
+import dev.code6x.otelagent.config.UpdateMode
 
 /** One line of the setup checklist. [done] is null when the app cannot read the setting. */
 data class SetupItem(
@@ -57,6 +58,14 @@ object Setup {
             )
         }
         if (config.collector(LocationCollector.NAME).enabled) out += location(context, config.location, appInfo)
+        if (config.selfUpdate.mode == UpdateMode.INSTALL) {
+            out += SetupItem(
+                "Install unknown apps allowed",
+                "Lets this app install its own updates (self_update). On Android 12+ this then needs no tap; Android 8 to 11 asks for each update.",
+                context.packageManager.canRequestPackageInstalls(),
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$pkg")),
+            )
+        }
         val maker = Build.MANUFACTURER.lowercase()
         if (maker in setOf("oneplus", "oppo", "realme")) {
             out += SetupItem(

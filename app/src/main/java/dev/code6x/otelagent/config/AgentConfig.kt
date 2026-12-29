@@ -83,6 +83,25 @@ data class LocationConfig(
     val precise: Boolean = false,
 )
 
+/** What the app does when there is a newer version of itself. */
+enum class UpdateMode(val key: String) {
+    OFF("off"),
+    NOTIFY("notify"),
+    INSTALL("install"),
+    ;
+
+    companion object {
+        fun parse(key: String): UpdateMode? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** The self-update from GitHub. With [metered] it also uses a metered network. */
+data class SelfUpdateConfig(
+    val mode: UpdateMode = UpdateMode.OFF,
+    val intervalSeconds: Int = 86400,
+    val metered: Boolean = false,
+)
+
 /** Unit of the raw BATTERY_PROPERTY_CURRENT_NOW value. Android says µA; some phones give mA. */
 enum class CurrentUnit(val key: String) {
     AUTO("auto"),
@@ -139,6 +158,7 @@ data class AgentConfig(
     val appNetworkBackfillStart: LocalDate? = null,
     val shellAccess: ShellAccess = ShellAccess.SHIZUKU,
     val location: LocationConfig = LocationConfig(),
+    val selfUpdate: SelfUpdateConfig = SelfUpdateConfig(),
 ) {
     fun collector(name: String): CollectorConfig =
         collectors[name] ?: CollectorConfig(enabled = false, intervalSeconds = DEFAULT_INTERVAL)

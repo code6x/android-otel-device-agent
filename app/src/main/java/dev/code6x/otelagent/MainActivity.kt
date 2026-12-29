@@ -44,6 +44,8 @@ class MainActivity : Activity() {
     private lateinit var setupBox: LinearLayout
     private lateinit var configText: TextView
     private lateinit var startStop: Button
+    private lateinit var updateText: TextView
+    private lateinit var checkUpdate: Button
     private val refresher = object : Runnable {
         override fun run() {
             refresh()
@@ -74,6 +76,14 @@ class MainActivity : Activity() {
         root.addView(header("Status"))
         root.addView(startStop)
         root.addView(status)
+        root.addView(header("Updates of this app"))
+        updateText = TextView(this).apply { setTextIsSelectable(true) }
+        checkUpdate = Button(this).apply {
+            text = "Check for update"
+            setOnClickListener { checkForUpdate() }
+        }
+        root.addView(updateText)
+        root.addView(checkUpdate)
         root.addView(header("Setup checklist"))
         root.addView(setupBox)
         root.addView(header("Config in use"))
@@ -103,10 +113,12 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        onTop = this
         ui.post(refresher)
     }
 
     override fun onPause() {
+        onTop = null
         ui.removeCallbacks(refresher)
         super.onPause()
     }
@@ -167,6 +179,7 @@ class MainActivity : Activity() {
             }
         }
         status.text = sb.toString()
+        updateText.text = UpdatePlan.text(loaded.config.selfUpdate, BuildConfig.VERSION_NAME, Updater.state(this), ::time)
 
         setupBox.removeAllViews()
         for (item in Setup.items(this, loaded.config)) {
@@ -263,6 +276,41 @@ class MainActivity : Activity() {
     private fun toggleService() {
         if (AgentService.instance != null) AgentService.stop(this) else AgentService.start(this)
         ui.postDelayed({ refresh() }, 500)
+    }
+
+    /** Works in every mode and on every network: the user asked for it. */
+    private fun checkForUpdate() {
+        checkUpdate.isEnabled = false
+        update({ it.check() }) { release ->
+            val newer = release.code > BuildConfig.VERSION_CODE
+            val question = AlertDialog.Builder(this)
+                .setTitle(if (newer) "Version ${release.version} is available" else "No newer version")
+                .setMessage("This version: ${BuildConfig.VERSION_NAME}. Newest version: ${release.version}.")
+                .setNegativeButton("Close", null)
+            if (newer) {
+                question.setPositiveButton("Install") { _, _ ->
+                    checkUpdate.isEnabled = false
+                    update({ it.install(release) }) {}
+                }
+                question.setNeutralButton("Release page") { _, _ -> openScreen(Intent(Intent.ACTION_VIEW, Uri.parse(release.page))) }
+            }
+            question.show()
+        }
+    }
+
+    /** Runs [work] in the background, and then [done], or shows why it did not work. */
+    private fun <T> update(work: (Updater) -> T, done: (T) -> Unit) {
+        Thread({
+            val result = runCatching { work(Updater(applicationContext)) }
+            ui.post {
+                if (isDestroyed) return@post
+                checkUpdate.isEnabled = true
+                refresh()
+                result.onSuccess(done).onFailure {
+                    AlertDialog.Builder(this).setTitle("No update").setMessage(it.message).setPositiveButton("OK", null).show()
+                }
+            }
+        }, "agent-update").start()
     }
 
     private fun pickFile() {
@@ -362,6 +410,10 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** Not null while the user sees this screen. */
+        @Volatile var onTop: MainActivity? = null
+            private set
+
         private const val PICK = 2
         private const val PERMISSIONS = 3
         private const val MAX_BYTES = 64 * 1024
