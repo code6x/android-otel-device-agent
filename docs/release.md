@@ -90,6 +90,14 @@ Once per repository.
    Otherwise a pull request with one commit takes the title of that commit.
 6. **Rules:** `PR title` is a required check of `main`. Only the App may make
    tags `v*`, and nobody may move or delete them.
+7. **Android developer verification:** the package name and the certificate of
+   the releases are registered in the owner's Play Console (**Android developer
+   verification** → **Package names**), also for an app that is not on Google
+   Play. [From 2027](https://developer.android.com/developer-verification)
+   certified phones install and update only registered apps without extra
+   steps. A new signing key must be added there before the first release with
+   it. Google then asks for an APK that is signed with the new key and holds a
+   code from Google; the job in #123 made such an APK.
 
 To make a key:
 
