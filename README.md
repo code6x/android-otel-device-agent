@@ -41,9 +41,10 @@ after an app update and after Android stopped it: see
 ## Updates
 
 The app does not look for new versions.
-[Obtainium](https://github.com/ImranR98/Obtainium) can: tap **Add**, paste
-`https://github.com/code6x/android-otel-device-agent`, tap **Add** again and
-keep **Include prereleases** off. Tap **Update** to install a new version: the
+[Obtainium](https://github.com/ImranR98/Obtainium) can. On a phone that has it, open
+**[Add this app to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/code6x/android-otel-device-agent)**,
+or tap **Add** in Obtainium and paste `https://github.com/code6x/android-otel-device-agent`.
+Keep **Include prereleases** off and tap **Add**. Tap **Update** to install a new version: the
 config stays and a running service starts again. The first time, Android asks
 you to allow installs from Obtainium, and may ask you to confirm.
 With Obtainium's default installation method:
