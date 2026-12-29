@@ -50,6 +50,7 @@ object Collectors {
             AppExitsCollector(c.getSharedPreferences(AppExitsCollector.NAME, Context.MODE_PRIVATE), shell) { config().packages(AppExitsCollector.NAME) },
             AppUsageCollector(shell) { config().packages(AppUsageCollector.NAME) },
             AppBatteryCollector(shell) { config().packages(AppBatteryCollector.NAME) },
+            BatteryCapacityCollector(shell),
             StorageHealthCollector(shell),
             ThermalZonesCollector(shell),
             ChargerCollector(shell),

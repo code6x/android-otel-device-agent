@@ -66,6 +66,7 @@ object ConfigLoader {
             "app_exits": {"enabled": false, "interval": 60, "packages": ""},
             "app_usage": {"enabled": false, "interval": 60, "packages": ""},
             "app_battery": {"enabled": false, "interval": 900, "packages": ""},
+            "battery_capacity": {"enabled": false, "interval": 3600},
             "storage_health": {"enabled": false, "interval": 3600},
             "thermal_zones": {"enabled": false, "interval": 60},
             "charger": {"enabled": false, "interval": 60}

@@ -280,7 +280,7 @@ A short shake or picking the phone up for a moment is mostly not a move: the mak
 
 ## Shell collectors
 
-These ten collectors run shell commands, through Shizuku or as root
+These eleven collectors run shell commands, through Shizuku or as root
 (`shell.access`). `storage_health`, `thermal_zones` and `charger` work only as
 root. They are all **off by default**. Setup: see
 [Shell collectors](../README.md#shell-collectors-optional).
@@ -381,6 +381,29 @@ asks for the use of all apps.
 - Some system packages share one id, and Android knows only the use of the id. So
   each of them shows the use of all.
 - The same app in a second user or a work profile counts too.
+
+### Collector `battery_capacity`
+
+It shows a worn battery: the level says 100 %, but the battery is empty much
+sooner than when it was new. Default interval: 3,600 seconds.
+
+| Name | Type | Unit | Attributes | Source | Min Android | What |
+|---|---|---|---|---|---|---|
+| `device.battery.capacity` | gauge | `A.h` | `device.battery.capacity.learned`: `min`, `max` | Shell command `dumpsys -t 25 batterystats -c android`, line `bt` (µAh, divided by 1,000,000) | | Charge that the battery can hold when it is full, as the battery hardware of the phone reports it to Android: the lowest and the highest value since Android last reset its battery statistics, most of the time when the phone left the charger almost full |
+
+- Compare it with the size of a new battery in the data sheet of the phone. For
+  example 2.0 of 5.0 A·h: the battery holds 40 % of what a new one holds.
+- Not sent when the phone does not report it. How good the number is depends on
+  the phone. Some phones may always report the size of a new battery.
+- `min` and `max` are most of the time almost the same. On a phone that is always
+  on a charger, Android 13 and older may not reset the statistics for months. Then
+  `min` shows the wear, and `max` is still the old value. Android 14 and newer
+  also reset them after 2 to 3 days on the charger.
+- Android 8 and 9: `min` is the first value since the reset, not the lowest (a bug
+  of Android).
+- `device.battery.charge_counter` divided by `hw.battery.charge` can be wrong: on
+  some phones the charge counter is only the level times the size of a new
+  battery.
 
 ### Collector `storage_health`
 
