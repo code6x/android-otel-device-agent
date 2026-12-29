@@ -38,6 +38,23 @@ If it was running before, the service starts again by itself after a reboot,
 after an app update and after Android stopped it: see
 [What restarts the service](#what-restarts-the-service).
 
+## Updates
+
+The app does not look for new versions.
+[Obtainium](https://github.com/ImranR98/Obtainium) can: tap **Add**, paste
+`https://github.com/code6x/android-otel-device-agent`, tap **Add** again and
+keep **Include prereleases** off. Tap **Update** to install a new version: the
+config stays and a running service starts again. The first time, Android asks
+you to allow installs from Obtainium, and may ask you to confirm.
+With Obtainium's default installation method:
+
+- Android 8 to 11: [each update needs a confirmation](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
+- Android 12 and 13: an app that Obtainium installed can update in the
+  background with no tap (tested on Android 12).
+- Android 14 and newer: do not count on background updates. Android holds them
+  back while the app uses the network, and our app keeps sending data (tested
+  on Android 15). Tap **Update** instead.
+
 ## Quick start
 
 The app sends OTLP/HTTP protobuf, so any OTLP receiver works. Three examples
