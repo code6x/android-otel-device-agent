@@ -162,7 +162,7 @@ data class AgentConfig(
         const val DEFAULT_INTERVAL = 60
         /** Collectors that run shell commands, see [ShellAccess]. All are off by default. */
         val SHELL_COLLECTORS = listOf(
-            "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage", "app_battery",
+            "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage", "app_battery", "battery_capacity",
             // only with root
             "storage_health", "thermal_zones", "charger",
         )

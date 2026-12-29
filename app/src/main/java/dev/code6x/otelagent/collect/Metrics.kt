@@ -22,6 +22,7 @@ object Metrics {
     val BATTERY_TEMPERATURE = MetricDef("device.battery.temperature", "Cel", "Battery temperature")
     val BATTERY_CURRENT = MetricDef("device.battery.current", "A", "Battery current; positive is into the battery on most phones")
     val BATTERY_CHARGE_COUNTER = MetricDef("device.battery.charge_counter", "A.h", "Remaining battery charge")
+    val BATTERY_CAPACITY = MetricDef("device.battery.capacity", "A.h", "Charge the full battery can hold, as Android learned it from the battery hardware")
     val BATTERY_CYCLES = MetricDef("device.battery.cycle_count", "{cycle}", "Battery charge cycles (Android 14+)")
     val BATTERY_TIME_LEFT = MetricDef("hw.battery.time_left", "s", "Time left until the battery is full; only while it charges (Android 9+)")
     val BATTERY_STATUS = MetricDef("device.battery.status", "1", "1 for the current battery status, 0 for the others")
@@ -109,7 +110,7 @@ object Metrics {
 
     val ALL = listOf(
         BATTERY_CHARGE, BATTERY_VOLTAGE, BATTERY_TEMPERATURE, BATTERY_CURRENT, BATTERY_CHARGE_COUNTER,
-        BATTERY_CYCLES, BATTERY_TIME_LEFT, BATTERY_STATUS, BATTERY_PLUG, BATTERY_HEALTH,
+        BATTERY_CAPACITY, BATTERY_CYCLES, BATTERY_TIME_LEFT, BATTERY_STATUS, BATTERY_PLUG, BATTERY_HEALTH,
         SCREEN_ON, POWER_SAVE, IDLE,
         UPTIME, BOOT_COUNT, BOOT_TIME,
         NETWORK_CONNECTED, NETWORK_TYPE, WIFI_CONNECTED, WIFI_RSSI, WIFI_LINK_SPEED,

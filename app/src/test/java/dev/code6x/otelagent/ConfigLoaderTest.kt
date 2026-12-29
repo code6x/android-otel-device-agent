@@ -40,13 +40,13 @@ class ConfigLoaderTest {
         assertEquals("http/protobuf", c.exporter.protocol)
         assertEquals(10, c.exporter.timeoutSeconds)
         assertEquals(
-            listOf("battery", "power", "boot", "network", "device", "thermal", "app_network", "location", "environment", "motion", "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage", "app_battery",
+            listOf("battery", "power", "boot", "network", "device", "thermal", "app_network", "location", "environment", "motion", "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage", "app_battery", "battery_capacity",
                 "storage_health", "thermal_zones", "charger"),
             c.collectors.keys.toList(),
         )
         c.collectors.forEach { (name, it) ->
             assertEquals(name, name in listOf("battery", "power", "boot", "network", "device", "thermal"), it.enabled)
-            assertEquals(name, when (name) { "app_network", "storage_health" -> 3600; "app_battery" -> 900; else -> 60 }, it.intervalSeconds)
+            assertEquals(name, when (name) { "app_network", "battery_capacity", "storage_health" -> 3600; "app_battery" -> 900; else -> 60 }, it.intervalSeconds)
         }
         assertNull(c.appNetworkBackfillStart)
         AgentConfig.PACKAGE_COLLECTORS.forEach { assertTrue(it, c.packages(it).isEmpty()) }

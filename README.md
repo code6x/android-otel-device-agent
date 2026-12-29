@@ -226,6 +226,7 @@ Android API it is read from, minimum Android version) is in the
 - `app_exits` ¹ (off): how often and why each configured app ended (crash, not responding, low memory and more); one log record for each end
 - `app_usage` ¹ (off): CPU time and memory of each configured app
 - `app_battery` ¹ (off): battery charge that each configured app used
+- `battery_capacity` ¹ (off): how much charge the full battery can hold, to see a worn battery
 - `storage_health` ² (off): wear of the storage chip
 - `thermal_zones` ² (off): temperature of every thermal zone of the kernel
 - `charger` ² (off): voltage, current and type of the connected power source
@@ -294,6 +295,7 @@ default. Example (all keys):
     "app_exits": { "enabled": false, "interval": 60, "packages": "" },
     "app_usage": { "enabled": false, "interval": 60, "packages": "" },
     "app_battery": { "enabled": false, "interval": 900, "packages": "" },
+    "battery_capacity": { "enabled": false, "interval": 3600 },
     "storage_health": { "enabled": false, "interval": 3600 },
     "thermal_zones": { "enabled": false, "interval": 60 },
     "charger": { "enabled": false, "interval": 60 }
@@ -325,10 +327,10 @@ default. Example (all keys):
 | `resource.device.id` | empty | The `device.id` resource attribute |
 | `resource.attributes` | none | More resource attributes (text values). A name is 1 to 255 printable ASCII characters |
 | `collectors.NAME.enabled` | `true` | NAME is `battery`, `power`, `boot`, `network`, `device` or `thermal`. `location`, `environment` and `motion` are `false` |
-| `collectors.NAME.enabled` | `false` | The [shell collectors](#shell-collectors-optional): NAME is `apps`, `boot_reason`, `batterystats`, `thermal_sensors`, `app_exits`, `app_usage`, `app_battery`, `storage_health`, `thermal_zones` or `charger` (the last three only with root) |
+| `collectors.NAME.enabled` | `false` | The [shell collectors](#shell-collectors-optional): NAME is `apps`, `boot_reason`, `batterystats`, `thermal_sensors`, `app_exits`, `app_usage`, `app_battery`, `battery_capacity`, `storage_health`, `thermal_zones` or `charger` (the last three only with root) |
 | `collectors.apps.packages` | empty | Package names for the `apps` collector, with commas: `"com.example.a, com.example.b"` |
 | `collectors.app_exits.packages`, `collectors.app_usage.packages`, `collectors.app_battery.packages` | empty | The same for these collectors: each has a list of its own |
-| `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage and `storage_health` default to `3600`, `app_battery` to `900`. |
+| `collectors.NAME.interval` | `60` | Seconds, 10–86400. App network usage, `battery_capacity` and `storage_health` default to `3600`, `app_battery` to `900`. |
 | `collectors.app_network.enabled` | `false` | Collect per-app network usage after Usage access is granted |
 | `collectors.app_network.backfill_start` | empty | First collection starts 30 days back. Set a UTC date (`YYYY-MM-DD`) to start at that day's midnight |
 | `collectors.battery.current_unit` | `auto` | Unit of the raw battery current: `auto`, `uA` or `mA`; see [Battery current unit](#battery-current-unit) |
@@ -530,7 +532,7 @@ docker run --rm -p 127.0.0.1:4320:4320 -p 127.0.0.1:4321:4321 opamp-example -no-
 
 ## Shell collectors (optional)
 
-Ten collectors need more rights than an app has: those of the shell user (as
+Eleven collectors need more rights than an app has: those of the shell user (as
 `adb shell`), or root. The last three in the table work only as root. They are **off by default**. The app runs their commands
 through [Shizuku](#shizuku) (default) or, on a rooted phone, [as root](#root).
 Without both, the other collectors work as before.
@@ -544,6 +546,7 @@ Without both, the other collectors work as before.
 | `app_exits` | for each package in `collectors.app_exits.packages`: a counter of its ends by reason, and one log record for each end (`device.app.exit`). Android 11+ | `dumpsys activity exit-info` |
 | `app_usage` | for each package in `collectors.app_usage.packages`: a counter of its CPU time, and its memory | `ps -A -o PID,TIME+,RSS,NAME` |
 | `app_battery` | for each package in `collectors.app_battery.packages`: the battery charge it used since Android last reset its statistics | `dumpsys -t 25 batterystats -c android` |
+| `battery_capacity` | how much charge the full battery can hold, as Android learned it from the battery hardware | `dumpsys -t 25 batterystats -c android` |
 | `storage_health` (root) | wear of the storage chip: used part of its life time, and the state of its reserved blocks | `grep -Hs .` on the files `eol_info`, `life_time_estimation_a` and `life_time_estimation_b` (UFS), `pre_eol_info` and `life_time` (eMMC) of the first disk |
 | `thermal_zones` (root) | temperature of every thermal zone of the kernel | `grep -Hs .` on `type` and `temp` in `/sys/class/thermal/thermal_zone*/` |
 | `charger` (root) | voltage, current and type of each connected power source | `grep -Hs .` on `type`, `online`, `usb_type`, `real_type`, `voltage_now`, `current_now` and `input_current_now` in `/sys/class/power_supply/*/` |
