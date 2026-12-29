@@ -307,8 +307,9 @@ class AgentService : Service() {
         Log.i(TAG, "config: endpoint ${if (cfg.exporter.endpoint.isEmpty()) "not set" else "set"}, " +
             "wake_policy=${cfg.wakePolicy.key}, battery_save=${cfg.batterySave.policy.key}, collectors on: " +
             cfg.collectors.filter { it.value.enabled }.keys.joinToString() +
-            ", OpAMP ${if (cfg.opamp.on) "on" else "off"}")
+            ", OpAMP ${if (cfg.opamp.on) "on" else "off"}, self_update=${cfg.selfUpdate.mode.key}")
         updateOpamp()
+        UpdateJob.configChanged(this, cfg.selfUpdate)
     }
 
     /** Starts, stops or restarts the OpAMP client to match the config. When off: no connection. */
@@ -679,6 +680,7 @@ class AgentService : Service() {
         fun stop(context: Context) {
             context.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
             RestartJob.cancel(context)
+            UpdateJob.cancel(context)
             context.stopService(Intent(context, AgentService::class.java))
         }
 

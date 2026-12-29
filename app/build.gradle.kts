@@ -11,6 +11,11 @@ val appVersionCode = appVersionName.substringBefore('-').split('.').let { p ->
         (p.getOrNull(2)?.toIntOrNull() ?: 0)
 }.coerceAtLeast(1)
 
+// Where the self-update looks for the newest release. Another address is only for the emulator
+// test (docs/update-tests.md); a release never sets it.
+val updateUrl = (findProperty("updateUrl") as String?)
+    ?: "https://api.github.com/repos/code6x/android-otel-device-agent/releases/latest"
+
 // Release signing comes only from the environment (see docs/release.md). No key is in git.
 val keystoreFile: String? = System.getenv("KEYSTORE_FILE")
 
@@ -24,6 +29,7 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
     }
 
     signingConfigs {

@@ -10,6 +10,7 @@ import dev.code6x.otelagent.config.RemoteResult
 import dev.code6x.otelagent.config.SavePolicy
 import dev.code6x.otelagent.config.ShellAccess
 import dev.code6x.otelagent.config.Source
+import dev.code6x.otelagent.config.UpdateMode
 import dev.code6x.otelagent.config.WakePolicy
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -70,6 +71,21 @@ class LayersTest {
         check(Compression.GZIP, Source.LOCAL_FILE, bad)
         assertTrue(bad.warnings.any { it.startsWith("managed config not used: exporter > compression") })
         assertTrue(Layers.checkRemote(listOf(file), doc("zip")) is RemoteResult.Refused)
+    }
+
+    @Test fun selfUpdate_fromEveryLayer() {
+        fun doc(mode: String) = """{"self_update": {"mode": "$mode"}}"""
+        fun check(expected: UpdateMode, from: Source, l: LoadedConfig) {
+            assertEquals(expected, l.config.selfUpdate.mode)
+            assertEquals(from, source(l, "self_update", "mode"))
+        }
+        val local = Source.LOCAL_FILE to doc("notify")
+        val managed = Source.MANAGED to Layers.managedToJson(mapOf(Layers.KEY_CONFIG_JSON to doc("install")))!!
+        check(UpdateMode.OFF, Source.DEFAULT, Layers.merge(listOf(file), null))
+        check(UpdateMode.NOTIFY, Source.LOCAL_FILE, Layers.merge(listOf(file, local), null))
+        check(UpdateMode.INSTALL, Source.MANAGED, Layers.merge(listOf(file, local, managed), null))
+        check(UpdateMode.OFF, Source.OPAMP, Layers.merge(listOf(file, local, managed), doc("off")))
+        assertTrue(Layers.checkRemote(listOf(file), doc("on")) is RemoteResult.Refused)
     }
 
     @Test fun batterySave_fromEveryLayer() {

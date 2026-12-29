@@ -29,7 +29,8 @@ requests. The workflow is `.github/workflows/release.yml`.
 3. **Install it on a real phone**, over the version before it, and check that
    the data goes on.
 4. **Make it the newest release:**
-   `gh release edit vX.Y.Z --prerelease=false --latest`.
+   `gh release edit vX.Y.Z --prerelease=false --latest`. From now on the
+   [self-update](../README.md#self-update) of the app finds it.
 
 Published releases are immutable: nobody can change the files or move the tag.
 

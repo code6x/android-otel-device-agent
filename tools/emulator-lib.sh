@@ -1,6 +1,6 @@
-# Helpers for update-test.sh and emulator-test.sh, which source this file.
+# Helpers for update-test.sh, emulator-test.sh and self-update-test.sh, which source this file.
 #
-# Both need one running emulator with root (a "default" or "google_apis" image; ANDROID_SERIAL when
+# They need one running emulator with root (a "default" or "google_apis" image; ANDROID_SERIAL when
 # there are more), curl, and a VictoriaMetrics on this computer (VM_PORT when it is not on 8428):
 #   docker run -d --rm -p 127.0.0.1:8428:8428 victoriametrics/victoria-metrics:v1.156.0
 # They REMOVE the app and its data from the emulator first.
@@ -44,8 +44,34 @@ queue() { sh_ "ls /data/data/$P/files/queue/metrics" | sort; }
 config() { sh_ "sha256sum /data/data/$P/files/config.json" | cut -c1-64; }
 foreground() { sh_ dumpsys activity services $P | grep -q 'isForeground=true'; }
 no_crash() { ! adb logcat -d -s AndroidRuntime:E | grep -q "Process: $P"; }
+# As with the power button. `adb reboot` is too fast: Android loses what it did not save yet.
+reboot() {
+  local boot; boot=$(boot_id)
+  sh_ svc power reboot
+  until_true 180 booted_after "$boot" || stop "the emulator does not come back"
+}
+boot_id() { sh_ cat /proc/sys/kernel/random/boot_id; }
+# A reboot takes root away, so this asks for it again.
+booted_after() { [ "$(sh_ getprop sys.boot_completed)" = 1 ] && is_root && local id && id=$(boot_id) && [ -n "$id" ] && [ "$id" != "$1" ]; }
 # The clock of the emulator, in milliseconds.
 now() { echo "$(sh_ date +%s)000"; }
+
+# tap TEXT [PACKAGE]: finds the button on the screen and taps on its middle.
+tap() {
+  local x1 y1 x2 y2
+  sh_ uiautomator dump /data/local/tmp/ui.xml > /dev/null
+  read -r x1 y1 x2 y2 <<< "$(sh_ cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -i "text=\"$1\".*package=\"${2:-$P}\"" |
+    grep -o 'bounds="[^"]*' | tr -cs '0-9\n' ' ')"
+  [ -n "$y2" ] && sh_ input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+BUILD_TOOLS=$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/* 2> /dev/null | sort -V | tail -1)
+# sign IN.apk OUT.apk [KEY]: signs it again with a throw-away key, so any build can update a release.
+sign() {
+  local key=$T/${3:-key}
+  [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass throw-away -alias test -keyalg RSA -dname CN=test 2> /dev/null
+  "$BUILD_TOOLS/apksigner" sign --ks "$key" --ks-pass pass:throw-away --v4-signing-enabled false --out "$2" "$1"
+}
 
 emulator_ready() {
   local no=
@@ -71,10 +97,11 @@ send_config() {
   local json; json=$(printf %s "$1" | base64 | tr -d '\n'); shift
   sh_ am broadcast -a $P.SET_CONFIG -n $P/.ConfigReceiver --es json_b64 "$json" "$@"
 }
+# MORE_CONFIG: more keys for it, with a comma at the end.
 good_config() {
   cat << J
 {"exporter": {"endpoint": "http://10.0.2.2:$PORT/opentelemetry/v1/metrics", "headers": {"X-Test": "keep-me"}},
- "resource": {"device.id": "$ID"}, "wake_policy": "always",
+ "resource": {"device.id": "$ID"}, "wake_policy": "always", ${MORE_CONFIG:-}
  "collectors": {"battery": {"interval": 10}, "power": {"interval": 10}, "boot": {"interval": 10},
   "network": {"interval": 10}, "device": {"interval": 10}, "thermal": {"enabled": false}}}
 J
@@ -85,6 +112,26 @@ start() {
   until_true 60 arrived 1 0 || stop "no reading arrives"
   until_true 30 sent || stop "a sent reading stays in the queue"
 }
+
+# The end of an update test: is all kept that was there before it ($T/waiting, and the hash of the config)?
+# after_update CONFIG COMMAND...: the command lets the app reach the receiver again.
+after_update() {
+  local before=$1 updated gap; updated=$(now); shift
+  check "the service runs again by itself" until_true 30 foreground
+  echo "new     $(version)"
+  check "the new version reads" until_true 30 new_reading
+  local lost; lost=$(comm -23 "$T/waiting" "$T/after" | grep -c .)
+  check "no waiting data lost by the update ($(grep -c . "$T/waiting") files waited, $lost lost)" [ "$lost" -eq 0 ]
+  check "the config file is the same" [ -n "$before" -a "$before" = "$(config)" ]
+
+  "$@"
+  check "the waiting data is sent after the network is back" until_true 60 sent
+  check "new readings arrive" until_true 60 arrived 2 "$updated"
+  each_once
+  gap=$(awk 'NR > 1 && $1 - last > gap { gap = $1 - last } { last = $1 } END { print int(gap / 1000) }' "$T/readings")
+  check "no gap over 30 s (largest $gap s, interval 10 s)" [ "$gap" -le 30 ]
+}
+new_reading() { queue > "$T/after"; [ -n "$(comm -13 "$T/waiting" "$T/after")" ]; }
 
 # waiting COUNT: so many readings are in the queue.
 waiting() { [ "$(queue | grep -c .)" -ge "$1" ]; }

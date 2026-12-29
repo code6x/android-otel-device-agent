@@ -88,6 +88,11 @@ object ConfigLoader {
           "opamp": {
             "enabled": true,
             "endpoint": ""
+          },
+          "self_update": {
+            "mode": "off",
+            "interval": 86400,
+            "metered": false
           }
         }
     """.trimIndent()
@@ -306,6 +311,8 @@ object ConfigLoader {
             "precise" -> true
             else -> throw ConfigException("collectors > location > precision: must be one of approximate, precise")
         }
+        val updateMode = UpdateMode.parse(str("self_update", "mode"))
+            ?: throw ConfigException("self_update > mode: must be one of ${UpdateMode.entries.joinToString { it.key }}")
         val moveMaxAge = long("collectors", LocationCollector.NAME, "move_max_age", min = 0, max = MAX_INTERVAL.toLong()).toInt()
         // A request can take a minute: a shorter time would leave no pause between two of them.
         if (moveMaxAge in 1 until 60) throw ConfigException("collectors > location > move_max_age: must be 0 (off) or 60 to $MAX_INTERVAL")
@@ -374,6 +381,11 @@ object ConfigLoader {
                 precise = precise,
             ),
             opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),
+            selfUpdate = SelfUpdateConfig(
+                mode = updateMode,
+                intervalSeconds = long("self_update", "interval", min = 3600, max = 7L * 86400).toInt(),
+                metered = bool("self_update", "metered"),
+            ),
         )
     }
 

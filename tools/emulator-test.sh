@@ -27,14 +27,6 @@ test_screen() {
   check "a tap on it stops the service" until_true 30 stopped
 }
 stopped() { sh_ dumpsys activity services $P | grep -q '(nothing)'; }
-# tap TEXT: finds the button on the screen and taps on its middle.
-tap() {
-  local x1 y1 x2 y2
-  sh_ uiautomator dump /data/local/tmp/ui.xml > /dev/null
-  read -r x1 y1 x2 y2 <<< "$(sh_ cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -i "text=\"$1\".*package=\"$P\"" |
-    grep -o 'bounds="[^"]*' | tr -cs '0-9\n' ' ')"
-  [ -n "$y2" ] && sh_ input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
-}
 
 test_config() {
   start
@@ -64,17 +56,11 @@ test_network() {
 
 test_reboot() {
   start
-  local boot since; boot=$(boot_id)
-  # As with the power button. `adb reboot` is too fast: Android loses what it did not save yet.
-  sh_ svc power reboot
-  until_true 180 booted_after "$boot" || stop "the emulator does not come back"
-  since=$(now)
+  reboot
+  local since; since=$(now)
   check "the service runs again by itself" until_true 90 foreground || finish
   check "readings arrive" until_true 60 arrived 2 "$since"
 }
-boot_id() { sh_ cat /proc/sys/kernel/random/boot_id; }
-# A reboot takes root away, so this asks for it again.
-booted_after() { [ "$(sh_ getprop sys.boot_completed)" = 1 ] && is_root && local id && id=$(boot_id) && [ -n "$id" ] && [ "$id" != "$1" ]; }
 
 OLD='' NEW=''
 while [ $# -gt 0 ] && [ "${1%.apk}" != "$1" ]; do OLD=$NEW NEW=$1; shift; done
@@ -88,10 +74,8 @@ for test in "$@"; do
   esac
 done
 
-keytool -genkeypair -keystore "$T/key" -storepass throw-away -alias test -keyalg RSA -dname CN=test 2> /dev/null
-apksigner=$(ls "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner | sort -V | tail -1)
 for apk in OLD NEW; do
-  [ -z "${!apk}" ] || "$apksigner" sign --ks "$T/key" --ks-pass pass:throw-away --v4-signing-enabled false --out "$T/$apk.apk" "${!apk}" || exit 1
+  [ -z "${!apk}" ] || sign "${!apk}" "$T/$apk.apk" || exit 1
 done
 
 for test in "$@"; do
