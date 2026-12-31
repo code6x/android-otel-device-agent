@@ -55,6 +55,12 @@ class AgentErrorsTest {
         assertEquals(listOf(5_000L, 3_000L, 3_000L, 3_000L), listOf(9_000L, 3_000L, 4_000L, 9_000L).map(::start))
     }
 
+    @Test fun theStartIsCorrectedWhenTheClockIsSet() {
+        errors.lastSendMs = 6_000
+        errors.startedAt(8_000)
+        assertEquals(8_000L, errors.readings(9_000, listOf("battery"), emptyList()).single().startMs)
+    }
+
     @Test fun kindsOfFailures() {
         val expected = mapOf(
             UnknownHostException("no.example.com") to "no_connection",

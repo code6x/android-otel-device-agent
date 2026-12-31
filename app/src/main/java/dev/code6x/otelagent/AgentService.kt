@@ -96,6 +96,7 @@ class AgentService : Service() {
     private lateinit var holdLock: PowerManager.WakeLock
     private lateinit var alarmIntent: PendingIntent
     private val plan = TickPlan()
+    private lateinit var clock: ClockGate
 
     /** Why battery save mode is on; null: it is off. Changed on the tick thread, read by the screen too. */
     @Volatile private var saveReason: SaveReason? = null
@@ -198,6 +199,7 @@ class AgentService : Service() {
             this, 0, Intent(this, TickReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        clock = ClockGate(packageManager.getPackageInfo(packageName, 0).lastUpdateTime)
         store = ConfigStore(this)
         shell = CollectorShell(ShizukuShell, RootShell(rootMemory(), SystemClock::elapsedRealtime, onState = ::onRoot))
         collectors = Collectors.create(this, shell, handler, ::readAgain) { effective }
@@ -226,8 +228,6 @@ class AgentService : Service() {
             Log.w(TAG, "no network callback: ${e.message}")
         }
         sendExecutor.scheduleWithFixedDelay({ sends.request(awake = false) }, 30, 30, TimeUnit.SECONDS)
-        handler.post { checkBoot() }
-        if (Build.VERSION.SDK_INT >= 30) handler.post { checkExits() }
         handler.post(tickRunnable)
         Log.i(TAG, "service created, pid=${android.os.Process.myPid()}")
     }
@@ -432,8 +432,38 @@ class AgentService : Service() {
         tick()
     }
 
+    /**
+     * False: the clock shows an old date, so nothing is read; it looks again soon. The first time it is true, the
+     * records about the start of the device and the ends of the app are made, so they have the right date too.
+     */
+    private fun clockReady(): Boolean {
+        val before = clock.state
+        if (before != null && before != ClockGate.State.WAIT) return true
+        val state = clock.check(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+        if (state == ClockGate.State.WAIT) {
+            if (before == null) Log.w(TAG, "the clock shows an old date, so the first reading waits until it is set, or until 10 minutes after the start of the device")
+            AgentState.timerMode = "waits: the clock of the device shows an old date"
+            // The timer below stands still when the CPU sleeps.
+            lockForSend()
+            if (!destroyed) handler.postDelayed(tickRunnable, 2_000)
+            return false
+        }
+        if (state == ClockGate.State.GAVE_UP) Log.w(TAG, "the clock was not set, so the readings have its old date")
+        // Also when it was set between the start of the process and this check.
+        else if (AgentState.processStartMs < clock.notBeforeMs) {
+            Log.i(TAG, "the clock is set")
+            AgentState.clockSet()
+            // A send with the old date can fail, because a certificate is not valid yet.
+            endWaits()
+        }
+        checkBoot()
+        if (Build.VERSION.SDK_INT >= 30) checkExits()
+        return true
+    }
+
     private fun tick() {
         handler.removeCallbacks(tickRunnable)
+        if (!clockReady()) return
         val now = SystemClock.elapsedRealtime()
         // This clock stands still when the phone sleeps.
         val busy = SystemClock.uptimeMillis()

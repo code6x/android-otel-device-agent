@@ -886,6 +886,10 @@ itself:
   sends nothing.
 - **A reboot** and **an app update**.
 
+Some devices, for example Android boxes, start with an old date until they get the time from the network or
+from GPS. When the date is before the last install or update of the app, the service waits with its first
+reading until the clock is set, or until 10 minutes after the start of the device.
+
 On Android 12 and newer, the check can start the service only when
 **battery optimisation is off** for this app (setup checklist). Else Android
 refuses the start: the app screen and logcat say so, and the app tries again

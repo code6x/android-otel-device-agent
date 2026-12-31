@@ -26,6 +26,12 @@ class AgentErrors(private var startMs: Long) {
         sends.merge(signal to failure, 1L, Long::plus)
     }
 
+    /** The clock was wrong until now: this is the right time of the start. The time of a send before this is not known. */
+    fun startedAt(ms: Long) {
+        startMs = ms
+        lastSendMs = 0
+    }
+
     /** One point for each of [names] (the collectors that are on), and for each kind of failure of [signals]. */
     fun readings(nowMs: Long, names: Collection<String>, signals: Collection<Signal>): List<Reading> {
         // After the clock was set back: a start that is not after the readings, and stays the same.

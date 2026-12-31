@@ -1,5 +1,7 @@
 package dev.code6x.otelagent
 
+import android.os.Process
+import android.os.SystemClock
 import dev.code6x.otelagent.collect.Reading
 import dev.code6x.otelagent.config.Endpoints
 import java.util.concurrent.ConcurrentHashMap
@@ -11,10 +13,19 @@ object AgentState {
     val collectors = ConcurrentHashMap<String, CollectorState>()
 
     /** Start of this process (wall clock). */
-    val processStartMs: Long = System.currentTimeMillis()
+    @Volatile var processStartMs: Long = System.currentTimeMillis()
+        private set
 
     /** Counted for the whole process, so a restart of the service does not set it back to 0. */
     val errors = AgentErrors(processStartMs)
+
+    /** The clock had an old date when the process started, and is right now: see [ClockGate]. */
+    fun clockSet() {
+        processStartMs = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
+        errors.startedAt(processStartMs)
+        lastExportMs = 0
+        lastLogExportMs = 0
+    }
 
     @Volatile var lastReadingMs = 0L
     @Volatile var lastExportMs = 0L
