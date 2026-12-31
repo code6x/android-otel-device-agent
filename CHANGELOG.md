@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0](https://github.com/code6x/android-otel-device-agent/compare/v0.9.0...v0.10.0) (2026-12-31)
+
+
+### New
+
+* a metric says why battery save mode is on ([#139](https://github.com/code6x/android-otel-device-agent/issues/139)) ([5e74a0b](https://github.com/code6x/android-otel-device-agent/commit/5e74a0b325a74752921d86e734ba2462cc13d58f))
+* fewer connections to an OpAMP server on battery ([#141](https://github.com/code6x/android-otel-device-agent/issues/141)) ([4791e67](https://github.com/code6x/android-otel-device-agent/commit/4791e67345838495171aa4d96a40ef63f159353e))
+
 ## [0.9.0](https://github.com/code6x/android-otel-device-agent/compare/v0.8.1...v0.9.0) (2026-12-31)
 
 
