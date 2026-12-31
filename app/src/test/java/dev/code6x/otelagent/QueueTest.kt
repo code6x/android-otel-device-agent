@@ -230,7 +230,8 @@ class QueueTest {
         assertEquals(4, failures.size)
 
         val broken = QueueSender(q, Poster { _, _ -> throw IllegalArgumentException("header") }, { failures += it })
-        assertTrue(runCatching { broken.drain(target) }.isFailure)
+        // The result says it, so that the OpAMP server gets it too. Not the message: it can hold a secret.
+        assertEquals(SendResult(0, 0, 1, "IllegalArgumentException", blocked = true), broken.drain(target))
         assertEquals(SendFailure.OTHER, failures.last())
     }
 

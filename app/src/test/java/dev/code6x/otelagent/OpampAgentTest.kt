@@ -24,6 +24,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -39,8 +40,10 @@ class OpampAgentTest {
         @Volatile var offer = "0a" to """{"wake_policy": "never"}"""
         @Volatile private var offline = false
         @Volatile var code = 200
+        @Volatile var pollSeconds = 30
         @Volatile private var lost = 0
-        private var messages = 0
+        @Volatile var messages = 0
+            private set
         private var last = RemoteConfigStatus.Builder().build()
         private val statuses = mutableListOf<String>()
 
@@ -52,7 +55,7 @@ class OpampAgentTest {
         })
         private val tick = Executors.newSingleThreadExecutor()
         private val agent = OpampAgent(
-            endpoint, mapOf("Authorization" to "Basic dGVzdA=="), store, ByteArray(16) { 1 }, { ConfigLoader.effectiveJson(store.load().entries) }, { reload() },
+            endpoint, mapOf("Authorization" to "Basic dGVzdA=="), 0, { pollSeconds }, store, ByteArray(16) { 1 }, { ConfigLoader.effectiveJson(store.load().entries) }, { reload() },
         )
 
         private fun reload() {
@@ -125,6 +128,12 @@ class OpampAgentTest {
                 before = lost
             }
             fail("always=$always: $lost messages, ${AgentState.opampStatus}")
+        }
+
+        fun waitForMessages(count: Int) {
+            val end = System.nanoTime() + 10_000_000_000
+            while (messages < count && System.nanoTime() < end) Thread.sleep(20)
+            assertTrue("$messages messages", messages >= count)
         }
 
         /** A message to the server, with no change of the config. */
@@ -242,6 +251,74 @@ class OpampAgentTest {
         val end = System.nanoTime() + 10_000_000_000
         while (!AgentState.opampStatus.startsWith("connect failed") && System.nanoTime() < end) Thread.sleep(20)
         assertEquals("connect failed: IOException: HTTP 401", AgentState.opampStatus)
+    }
+
+    @Test fun theNextPollComesAfterTheIntervalThatIsInUseNow() = Setup(always = false).use { s ->
+        s.localFile(exporter = true)
+        s.pollSeconds = 1
+        s.start()
+        s.waitForMessages(6)
+        s.pollSeconds = 86400
+        // The poll that waits already still comes. After this message none does.
+        s.nextMessage()
+        Thread.sleep(1500)
+        val before = s.messages
+        Thread.sleep(2500)
+        assertEquals(before, s.messages)
+        s.pollSeconds = 1
+        s.nextMessage()
+        s.waitForMessages(before + 3)
+    }
+
+    /** A server that takes the WebSocket and then sends nothing, as when the network is gone. */
+    private fun silentWebSocket(pingSeconds: Int, test: (opcodes: List<Int>) -> Unit) = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")).use { socket ->
+        val opcodes = CopyOnWriteArrayList<Int>()
+        thread(isDaemon = true) {
+            try {
+                val s = socket.accept()
+                val input = DataInputStream(s.getInputStream())
+                fun line() = generateSequence { input.readByte().toInt().toChar() }.takeWhile { it != '\n' }.joinToString("").trim()
+                val key = generateSequence { line().ifEmpty { null } }.toList()
+                    .single { it.startsWith("sec-websocket-key:", ignoreCase = true) }.substringAfter(':').trim()
+                val accept = "${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".encodeUtf8().sha1().base64()
+                s.getOutputStream().write("HTTP/1.1 101 X\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: $accept\r\n\r\n".toByteArray())
+                while (true) {
+                    opcodes += input.readUnsignedByte() and 15
+                    val length = when (val n = input.readUnsignedByte() and 127) {
+                        126 -> input.readUnsignedShort()
+                        127 -> input.readLong().toInt()
+                        else -> n
+                    }
+                    input.readFully(ByteArray(4 + length)) // the mask and the data
+                }
+            } catch (_: IOException) {
+            }
+        }
+        val store = ConfigStore(object : ContextWrapper(null) {
+            override fun getFilesDir(): File = dir.root
+        })
+        val agent = OpampAgent("ws://127.0.0.1:${socket.localPort}/", emptyMap(), pingSeconds, { 30 }, store, ByteArray(16) { 1 }, { "{}" }, {})
+        agent.start()
+        try {
+            test(opcodes)
+        } finally {
+            agent.stop()
+        }
+    }
+
+    private val ping = 9
+
+    @Test fun aWebSocketWithoutAnAnswerToAPingIsClosed() = silentWebSocket(pingSeconds = 1) { opcodes ->
+        val end = System.nanoTime() + 10_000_000_000
+        while (!AgentState.opampStatus.startsWith("connect failed") && System.nanoTime() < end) Thread.sleep(20)
+        assertTrue(AgentState.opampStatus, AgentState.opampStatus.startsWith("connect failed: SocketTimeoutException: sent ping"))
+        assertEquals(1, opcodes.count { it == ping })
+    }
+
+    @Test fun aWebSocketDoesNotPingWithoutAnInterval() = silentWebSocket(pingSeconds = 0) { opcodes ->
+        Thread.sleep(2500)
+        assertTrue(opcodes.isNotEmpty() && ping !in opcodes)
+        assertEquals("connected", AgentState.opampStatus)
     }
 
     @Test fun noStatusIsSentWhenItDidNotChange() = withBothServers {

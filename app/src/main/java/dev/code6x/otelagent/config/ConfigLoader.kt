@@ -87,7 +87,8 @@ object ConfigLoader {
           },
           "opamp": {
             "enabled": true,
-            "endpoint": ""
+            "endpoint": "",
+            "poll_interval": 30
           },
           "self_update": {
             "mode": "off",
@@ -404,7 +405,12 @@ object ConfigLoader {
                 minDistanceMetres = long("collectors", LocationCollector.NAME, "min_distance", min = 0, max = 100_000).toInt(),
                 precise = precise,
             ),
-            opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint, headers = opampHeaders),
+            opamp = OpampConfig(
+                enabled = bool("opamp", "enabled"),
+                endpoint = opampEndpoint,
+                headers = opampHeaders,
+                pollIntervalSeconds = long("opamp", "poll_interval", min = 30, max = MAX_INTERVAL.toLong()).toInt(),
+            ),
             selfUpdate = SelfUpdateConfig(
                 mode = updateMode,
                 intervalSeconds = long("self_update", "interval", min = 3600, max = 7L * 86400).toInt(),

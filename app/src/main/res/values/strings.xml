@@ -27,6 +27,8 @@
     <string name="r_opamp_enabled">OpAMP</string>
     <string name="r_opamp_endpoint">OpAMP server</string>
     <string name="r_opamp_endpoint_d">ws://, wss:// (WebSocket) or http://, https:// (polling) URL of the OpAMP server.</string>
+    <string name="r_opamp_poll_interval">OpAMP: polling interval (seconds)</string>
+    <string name="r_opamp_poll_interval_d">Time between two polls of an http:// or https:// server, 30 to 86400. 0: not set.</string>
     <string name="not_set">(not set)</string>
     <string-array name="r_wake_policy_names">
         <item>@string/not_set</item>

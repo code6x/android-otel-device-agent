@@ -118,6 +118,7 @@ class AgentService : Service() {
     @Volatile private var destroyed = false
 
     private val tickRunnable = Runnable { tick() }
+    private val pingRunnable = Runnable { updateOpampPing() }
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -349,7 +350,8 @@ class AgentService : Service() {
     private fun updateOpamp() {
         val want = loaded.config.opamp.takeIf { it.on }
         val current = opamp
-        if (current != null && current.endpoint == want?.endpoint && current.headers == want.headers) {
+        val ping = want?.pingSeconds(BatteryCollector.power(this).charging) ?: 0
+        if (current != null && current.endpoint == want?.endpoint && current.headers == want.headers && current.pingSeconds == ping) {
             current.configChanged()
             return
         }
@@ -358,12 +360,23 @@ class AgentService : Service() {
         AgentState.opampStatus = "off"
         if (destroyed || want == null) return
         try {
-            opamp = OpampAgent(want.endpoint, want.headers, store, instanceUid(), { ConfigLoader.effectiveJson(loaded.entries) }, { reload() })
-                .also { it.start() }
+            opamp = OpampAgent(
+                want.endpoint, want.headers, ping, { loaded.config.opampPollSeconds(saving = saveReason != null) },
+                store, instanceUid(), { ConfigLoader.effectiveJson(loaded.entries) }, { reload() },
+            ).also { it.start() }
         } catch (e: Exception) {
             AgentState.opampStatus = "could not start: ${e.javaClass.simpleName}: ${Endpoints.safeText("${e.message}")}"
             Log.e(TAG, "OpAMP ${AgentState.opampStatus}")
         }
+    }
+
+    /** A WebSocket pings only on the charger. An open one cannot change that, so it is opened again. */
+    private fun updateOpampPing() {
+        handler.removeCallbacks(pingRunnable)
+        val current = opamp ?: return
+        if (current.pingSeconds == loaded.config.opamp.pingSeconds(BatteryCollector.power(this).charging)) return
+        val wait = plan.pingWait(SystemClock.elapsedRealtime())
+        if (wait > 0) handler.postDelayed(pingRunnable, wait) else updateOpamp()
     }
 
     private fun instanceUid(): ByteArray {
@@ -539,6 +552,7 @@ class AgentService : Service() {
         }
         // The late reading after a plug or unplug, or those of a battery save change: as in [powerReceiver].
         if ((waited && !plan.waits) || saveReason != saveBefore) endWaits()
+        updateOpampPing()
         // Keep the CPU awake for the send too, if this tick came by alarm.
         sends.request(awake = tickLock.isHeld)
         // From the time now: the readings, most of all those of shell collectors, can take seconds.

@@ -149,6 +149,28 @@ class LayersTest {
         assertEquals("wss://opamp.example/v1/opamp", l.config.opamp.endpoint)
     }
 
+    @Test fun opampPollInterval_fromTheLocalFileAndManagedButNotFromOpamp() {
+        fun check(expected: Int, from: Source, l: LoadedConfig) {
+            assertEquals(expected, l.config.opamp.pollIntervalSeconds)
+            assertEquals(from, source(l, "opamp", "poll_interval"))
+        }
+        val local = Source.LOCAL_FILE to """{"opamp": {"poll_interval": 600}}"""
+        fun managed(vararg keys: Pair<String, Any>) = Source.MANAGED to Layers.managedToJson(mapOf(*keys))!!
+        val json = Layers.KEY_CONFIG_JSON to """{"opamp": {"poll_interval": 1200}}"""
+        val remote = """{"wake_policy": "never", "opamp": {"poll_interval": 60}}"""
+        check(30, Source.DEFAULT, Layers.merge(listOf(file), null))
+        check(600, Source.LOCAL_FILE, Layers.merge(listOf(file, local), null))
+        check(1200, Source.MANAGED, Layers.merge(listOf(file, local, managed(json)), null))
+        // 0 means "not set".
+        check(1200, Source.MANAGED, Layers.merge(listOf(file, local, managed(json, Layers.KEY_OPAMP_POLL_INTERVAL to 0)), null))
+        val all = Layers.merge(listOf(file, local, managed(json, Layers.KEY_OPAMP_POLL_INTERVAL to 3600)), remote)
+        check(3600, Source.MANAGED, all)
+        // The rest of the document is used.
+        assertEquals(WakePolicy.NEVER, all.config.wakePolicy)
+        assertEquals(listOf("opamp > poll_interval (OpAMP): not allowed from OpAMP, not used"), all.warnings)
+        check(30, Source.DEFAULT, Layers.merge(listOf(file), remote))
+    }
+
     @Test fun shellAccess_onlyFromTheLocalFile() {
         fun local(value: String) = Source.LOCAL_FILE to """{"exporter": {"endpoint": "https://collector.example/v1/metrics"},
             "opamp": {"endpoint": "wss://opamp.example/v1/opamp"}, "shell": {"access": "$value"}}"""

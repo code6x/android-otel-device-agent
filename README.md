@@ -388,8 +388,9 @@ default. Example (all keys):
   },
   "opamp": {
     "enabled": true,
-    "endpoint": "wss://opamp.example.com/v1/opamp",
-    "headers": { "Authorization": "Bearer REPLACE_ME" }
+    "endpoint": "https://opamp.example.com/v1/opamp",
+    "headers": { "Authorization": "Bearer REPLACE_ME" },
+    "poll_interval": 30
   },
   "self_update": { "mode": "off", "interval": 86400, "metered": false }
 }
@@ -427,8 +428,9 @@ default. Example (all keys):
 | `battery_save.interval` | `900` | Seconds, 10–86400. The shortest time between two readings of a collector in this mode. A collector with a longer interval keeps its own |
 | `battery_save.wake_policy` | `never` | Used in place of `wake_policy` in this mode. `always` keeps the readings on time, and costs more |
 | `opamp.enabled` | `true` | `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
-| `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
+| `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling). Which one to use: see [OpAMP](#opamp). Empty: OpAMP is off |
 | `opamp.headers` | none | HTTP headers for the connection to the OpAMP server, for example `{"Authorization": "Bearer TOKEN"}` for a login. The rules of `exporter.headers` count here too, and a value must be ASCII. The headers of the connection itself, for example `Content-Type`, `Upgrade` and `Sec-WebSocket-*`, cannot be set. With `ws://` and `http://` anybody on the way can read a login |
+| `opamp.poll_interval` | `30` | Only for `http://` and `https://`: seconds, 30–86400, from the last message to the OpAMP server to the next poll. The app also sends a message after each export, so a long interval costs little. See [OpAMP](#opamp) |
 | `self_update.mode` | `off` | [Self-update](#self-update) from GitHub. `off`, `notify` (a notification when there is a new version) or `install` (download and install it) |
 | `self_update.interval` | `86400` | Seconds between two checks, 3600–604800. Android chooses the moment, so a check can come later |
 | `self_update.metered` | `false` | `true`: also use a metered network, for example mobile data |
@@ -531,6 +533,7 @@ the admin changes them (no restart).
 | `battery_save_wake_policy` | choice | `battery_save.wake_policy` |
 | `opamp_enabled` | choice (`true`, `false`) | `opamp.enabled` |
 | `opamp_endpoint` | text | `opamp.endpoint` |
+| `opamp_poll_interval` | number | `opamp.poll_interval` |
 
 Empty text, `0` and an empty choice mean "not set": some admin tools send
 every key.
@@ -587,6 +590,19 @@ with the name `""` (or as the only file).
   keys are left out with a warning, and the rest of the config is used. When
   OpAMP is turned off, or `opamp.endpoint` changes, the saved OpAMP
   config is not used either.
+
+**Which address to use:**
+
+- **A phone on battery: `https://` with a long `opamp.poll_interval`**, for example 3600. The app sends its health
+  after each export, and the answer can hold a new config. So a new config comes with the next export, and
+  there are no other connections in between. In [battery save mode](#battery-save-mode) the app does not
+  poll at all, only the message after an export goes out. The time of the interval stands still while the phone sleeps.
+  When nothing is exported, the interval is not used as it is: with all collectors off the app polls at least every
+  15 minutes, and without an exporter endpoint it sends a message every 30 seconds.
+- **A device that is always on power: `wss://`.** The connection stays open, so a new config comes at once. On the
+  charger the app pings the server every 20 seconds, so it finds a dead connection, for example after a
+  change of the network, and opens a new one within about a minute. On battery it does not ping, and this
+  can take some minutes. When the charger comes or goes, the app opens the WebSocket again.
 
 The app also reports its effective config (header values are hidden, and so are
 the user name, password and query of an endpoint URL) and its health: healthy
