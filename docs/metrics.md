@@ -477,6 +477,7 @@ collector is due).
 | `device.agent.send.last_success` | gauge | `s` | none | The app's own clock | | Time of the last send of metrics that the receiver took, Unix seconds. Not sent before the first one of the app process. The readings of a time without a receiver arrive later and still have the time before it, so they show how long it was |
 | `device.agent.wake` | gauge | `1` | none | `wake_policy` from the config (in battery save mode `battery_save.wake_policy`), and `BatteryManager.EXTRA_PLUGGED` for `when_charging` (a device without a battery counts as charging) | | 1 when the timer wakes the CPU for readings |
 | `device.agent.battery_save` | gauge | `1` | none | `battery_save` from the config, `PowerManager.isPowerSaveMode`, and the `Intent.ACTION_BATTERY_CHANGED` extras `EXTRA_LEVEL`, `EXTRA_SCALE`, `EXTRA_PRESENT` and `EXTRA_PLUGGED` | | 1 when the [battery save mode](../README.md#battery-save-mode) of the app is on, so the readings come less often. The first reading after a change has the new value already. `device.power.save_mode` is something else: Android's own Battery Saver |
+| `device.agent.battery_save.reason` | gauge | `1` | `device.agent.battery_save.reason`: `battery_saver`, `level`, `config` | Same as `device.agent.battery_save` | | Why the battery save mode is on: 1 for the reason that is true now, 0 for the others. All are 0 while the mode is off. `battery_saver`: Android's Battery Saver is on. `level`: the battery is low. `config`: `battery_save.policy` is `always` |
 
 ### Queries in battery save mode
 

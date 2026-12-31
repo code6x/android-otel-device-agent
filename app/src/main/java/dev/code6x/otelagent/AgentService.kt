@@ -528,6 +528,7 @@ class AgentService : Service() {
             )
             readings += Reading(Metrics.AGENT_WAKE, if (wake) 1.0 else 0.0)
             readings += Reading(Metrics.AGENT_BATTERY_SAVE, if (saveReason != null) 1.0 else 0.0)
+            readings += BatterySave.reasons(saveReason)
             try {
                 metricQueue.add(encoder.metrics(readings, wall))
             } catch (e: Exception) {

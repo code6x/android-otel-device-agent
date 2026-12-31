@@ -1,7 +1,10 @@
 package dev.code6x.otelagent
 
 import dev.code6x.otelagent.collect.LogEntry
+import dev.code6x.otelagent.collect.Metrics
 import dev.code6x.otelagent.collect.PhonePower
+import dev.code6x.otelagent.collect.Reading
+import dev.code6x.otelagent.collect.states
 import dev.code6x.otelagent.config.BatterySaveConfig
 import dev.code6x.otelagent.config.SavePolicy
 
@@ -25,6 +28,8 @@ data class SaveCheck(val on: SaveReason?, val change: SaveReason?)
 object BatterySave {
     /** Save mode ends only this many points above the level, so that it does not go on and off all the time. */
     private const val END_POINTS = 5
+
+    private const val REASON = "device.agent.battery_save.reason"
 
     /**
      * [last] and [lastCfg] are from the check before: why save mode was on (null: it was off), and
@@ -55,10 +60,14 @@ object BatterySave {
         else -> null
     }
 
+    /** The metric that says why it is [on]. Without the charger: it can only end the mode. */
+    fun reasons(on: SaveReason?): List<Reading> =
+        states(Metrics.AGENT_BATTERY_SAVE_REASON, REASON, (SaveReason.entries - SaveReason.CHARGER).map { it.key }, setOfNotNull(on?.key))
+
     /** The log record of a start ([on]) or an end. */
     fun log(on: Boolean, reason: SaveReason, level: Int?, timeMs: Long): LogEntry {
         val state = if (on) "on" else "off"
-        val attrs = mutableMapOf("device.agent.battery_save.state" to state, "device.agent.battery_save.reason" to reason.key)
+        val attrs = mutableMapOf("device.agent.battery_save.state" to state, REASON to reason.key)
         level?.let { attrs["device.battery.level"] = it.toString() }
         val battery = if (level == null) "battery level not known" else "battery $level%"
         return LogEntry("device.agent.battery_save", "battery save mode $state: ${reason.key} ($battery)", attrs, timeMs)

@@ -3,6 +3,7 @@ package dev.code6x.otelagent
 import dev.code6x.otelagent.collect.BatteryCollector
 import dev.code6x.otelagent.collect.BatteryStatsCollector
 import dev.code6x.otelagent.collect.LogEntry
+import dev.code6x.otelagent.collect.Metrics
 import dev.code6x.otelagent.collect.PhonePower
 import dev.code6x.otelagent.config.BatterySaveConfig
 import dev.code6x.otelagent.config.ConfigLoader
@@ -121,6 +122,18 @@ class BatterySaveTest {
         SaveReason.entries.forEach { assertEquals(it, SaveReason.parse(it.key)) }
         assertNull(SaveReason.parse(null))
         assertNull(SaveReason.parse("x"))
+    }
+
+    @Test fun theMetricHasOneForTheReasonThatIsTrueNow() {
+        fun reasons(cfg: BatterySaveConfig, phone: PhonePower) = BatterySave.reasons(BatterySave.check(cfg, phone, null, null).on).associate {
+            assertEquals(Metrics.AGENT_BATTERY_SAVE_REASON, it.def)
+            it.attributes.getValue("device.agent.battery_save.reason") to it.value
+        }
+        assertEquals(mapOf("battery_saver" to 1.0, "level" to 0.0, "config" to 0.0), reasons(auto, battery(60, saver = true)))
+        assertEquals(mapOf("battery_saver" to 0.0, "level" to 1.0, "config" to 0.0), reasons(auto, battery(19)))
+        assertEquals(mapOf("battery_saver" to 0.0, "level" to 0.0, "config" to 1.0), reasons(always, charger(60)))
+        // Off.
+        assertEquals(mapOf("battery_saver" to 0.0, "level" to 0.0, "config" to 0.0), reasons(auto, battery(60)))
     }
 
     @Test fun logRecord() {

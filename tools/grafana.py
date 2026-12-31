@@ -32,6 +32,7 @@ PROMETHEUS = {
     "device.location.accuracy": "device_location_accuracy_meters",
     "device.agent.wake": "device_agent_wake_ratio",
     "device.agent.battery_save": "device_agent_battery_save_ratio",
+    "device.agent.battery_save.reason": "device_agent_battery_save_reason_ratio",
     "device.agent.queue.size": "device_agent_queue_size_bytes",
     "device.agent.queue.dropped": "device_agent_queue_dropped",
     "device.agent.collector.failures": "device_agent_collector_failures_total",
@@ -80,6 +81,7 @@ class Names:
 
 
 ON_BATTERY = ("battery.plug", "=", "none")
+SAVE_REASON = "device.agent.battery_save.reason"
 USED_SPACE = ("system.filesystem.state", "=", "used")
 USED_MEMORY = ("system.memory.state", "=", "used")
 
@@ -312,9 +314,13 @@ def dashboard(n, name):
         (None, 6, [devices(n)]),
         ("Battery", 8, [
             lines("Battery level", "The dashed line is the limit of the alert.", "percentunit",
-                  (n.now("hw.battery.charge"), device), limit=line(LOW_BATTERY, "red"), **percent),
+                  (n.now("hw.battery.charge"), device), limit=line(LOW_BATTERY, "red"), width=8, **percent),
             states("Power", "Is the device on a charger?", f"1 - {n.now('device.battery.plug', ON_BATTERY)}", device,
-                   [("On battery", "#8e8e8e"), ("On power", "blue")]),
+                   [("On battery", "#8e8e8e"), ("On power", "blue")], width=8),
+            states("Battery save mode", "Is the battery save mode of the app on, and why? 'Always': the config says so.",
+                   " + ".join(f"{i} * {n.now('device.agent.battery_save.reason', (SAVE_REASON, '=', reason))}"
+                              for i, reason in enumerate(("battery_saver", "level", "config"), 1)), device,
+                   [("Off", "#8e8e8e"), ("Battery Saver is on", "light-orange"), ("Battery is low", "orange"), ("Always", "blue")], width=8),
         ]),
         ("Temperature", 8, [
             lines("Battery temperature", "The dashed line is the limit of the alert.", "celsius",
