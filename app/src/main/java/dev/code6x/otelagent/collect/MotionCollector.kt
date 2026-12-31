@@ -18,7 +18,7 @@ class MotionCollector(
 ) : Collector {
     override val name = NAME
 
-    private var startMs = System.currentTimeMillis()
+    private var startMs: Long? = null
     private var count = 0
     private val sensor = MoveSensor(context, handler) {
         Log.i(TAG, "motion: the phone was moved")
@@ -47,7 +47,8 @@ class MotionCollector(
         if (!sensor.exists) throw NotAvailable("this phone has no sensor for significant motion")
         rest.reading(SystemClock.elapsedRealtime(), intervalSeconds())
         // When the clock was set back, a start in the future would look like a new counter each time.
-        startMs = minOf(startMs, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        startMs = minOf(startMs ?: now, now)
         return listOf(Reading(Metrics.MOTION_COUNT, count.toDouble(), startMs = startMs))
     }
 
