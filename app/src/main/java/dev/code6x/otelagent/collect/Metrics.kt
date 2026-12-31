@@ -105,6 +105,7 @@ object Metrics {
     val AGENT_LAST_SEND = MetricDef("device.agent.send.last_success", "s", "Time of the last send of metrics that the receiver took, Unix seconds")
     val AGENT_WAKE = MetricDef("device.agent.wake", "1", "1 when the timer wakes the CPU for readings (wake_policy)")
     val AGENT_BATTERY_SAVE = MetricDef("device.agent.battery_save", "1", "1 when battery save mode is on: longer intervals (battery_save)")
+    val AGENT_BATTERY_SAVE_REASON = MetricDef("device.agent.battery_save.reason", "1", "1 for the reason why battery save mode is on, 0 for the others; all are 0 while it is off")
     val AGENT_SHIZUKU = MetricDef("device.agent.shizuku", "1", "1 for the current Shizuku state, 0 for the others; sent when a shell collector uses Shizuku")
     val AGENT_SHELL = MetricDef("device.agent.shell", "1", "1 for the way the shell collectors use, or why root is not used, 0 for the others; sent when a shell collector is on and shell.access is root or auto")
 
@@ -124,7 +125,7 @@ object Metrics {
         APP_CPU_TIME, APP_MEMORY_USAGE, APP_BATTERY_USAGE,
         STORAGE_LIFE_USED, STORAGE_RESERVE, THERMAL_ZONE_TEMPERATURE, CHARGER_VOLTAGE, CHARGER_CURRENT,
         AGENT_START_TIME, AGENT_QUEUE_SIZE, AGENT_QUEUE_DROPPED,
-        AGENT_COLLECTOR_FAILURES, AGENT_SEND_FAILURES, AGENT_LAST_SEND, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_SHIZUKU, AGENT_SHELL,
+        AGENT_COLLECTOR_FAILURES, AGENT_SEND_FAILURES, AGENT_LAST_SEND, AGENT_WAKE, AGENT_BATTERY_SAVE, AGENT_BATTERY_SAVE_REASON, AGENT_SHIZUKU, AGENT_SHELL,
     )
 }
 

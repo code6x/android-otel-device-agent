@@ -843,7 +843,8 @@ charger and Battery Saver at once. After a start or an end, the next one waits u
 change of the config never waits.
 
 The receiver sees each change: all collectors read once at the start and once at
-the end, `device.agent.battery_save` is 1 while the mode is on, and a log record says
+the end, `device.agent.battery_save` is 1 while the mode is on, `device.agent.battery_save.reason`
+says why, and a log record says
 why it started or ended (needs `exporter.logs_endpoint`). For these two readings
 the app keeps the CPU awake until they are sent (at most one minute, as [above](#wake_policy-waking-the-cpu)). The app
 screen shows the mode too.

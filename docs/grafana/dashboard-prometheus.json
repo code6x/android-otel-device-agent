@@ -393,7 +393,7 @@
       "gridPos": {
         "x": 0,
         "y": 7,
-        "w": 12,
+        "w": 8,
         "h": 8
       },
       "targets": [
@@ -464,9 +464,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 7,
-        "w": 12,
+        "w": 8,
         "h": 8
       },
       "targets": [
@@ -530,6 +530,90 @@
       "id": 4
     },
     {
+      "type": "state-timeline",
+      "title": "Battery save mode",
+      "description": "Is the battery save mode of the app on, and why? 'Always': the config says so.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 7,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "1 * max by (device_id) (last_over_time(device_agent_battery_save_reason_ratio{device_id=~\"$device\", device_agent_battery_save_reason=\"battery_saver\"}[20m])) + 2 * max by (device_id) (last_over_time(device_agent_battery_save_reason_ratio{device_id=~\"$device\", device_agent_battery_save_reason=\"level\"}[20m])) + 3 * max by (device_id) (last_over_time(device_agent_battery_save_reason_ratio{device_id=~\"$device\", device_agent_battery_save_reason=\"config\"}[20m]))",
+          "legendFormat": "{{device_id}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "index": 0,
+                  "text": "Off",
+                  "color": "#8e8e8e"
+                },
+                "1": {
+                  "index": 1,
+                  "text": "Battery Saver is on",
+                  "color": "light-orange"
+                },
+                "2": {
+                  "index": 2,
+                  "text": "Battery is low",
+                  "color": "orange"
+                },
+                "3": {
+                  "index": 3,
+                  "text": "Always",
+                  "color": "blue"
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "spanNulls": 3600000
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "rowHeight": 0.8,
+        "alignValue": "left",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "interval": "1m",
+      "id": 5
+    },
+    {
       "type": "row",
       "title": "Temperature",
       "collapsed": false,
@@ -540,7 +624,7 @@
         "w": 24,
         "h": 1
       },
-      "id": 5
+      "id": 6
     },
     {
       "type": "timeseries",
@@ -613,7 +697,7 @@
         }
       },
       "interval": "1m",
-      "id": 6
+      "id": 7
     },
     {
       "type": "state-timeline",
@@ -712,7 +796,7 @@
         }
       },
       "interval": "1m",
-      "id": 7
+      "id": 8
     },
     {
       "type": "row",
@@ -725,7 +809,7 @@
         "w": 24,
         "h": 1
       },
-      "id": 8
+      "id": 9
     },
     {
       "type": "timeseries",
@@ -780,7 +864,7 @@
         }
       },
       "interval": "1m",
-      "id": 9
+      "id": 10
     },
     {
       "type": "timeseries",
@@ -836,7 +920,7 @@
         }
       },
       "interval": "1m",
-      "id": 10
+      "id": 11
     },
     {
       "type": "row",
@@ -849,7 +933,7 @@
         "w": 24,
         "h": 1
       },
-      "id": 11
+      "id": 12
     },
     {
       "type": "timeseries",
@@ -922,7 +1006,7 @@
         }
       },
       "interval": "1m",
-      "id": 12
+      "id": 13
     },
     {
       "type": "timeseries",
@@ -979,7 +1063,7 @@
         }
       },
       "interval": "1m",
-      "id": 13
+      "id": 14
     },
     {
       "type": "row",
@@ -992,7 +1076,7 @@
         "w": 24,
         "h": 1
       },
-      "id": 14
+      "id": 15
     },
     {
       "type": "state-timeline",
@@ -1076,7 +1160,7 @@
         }
       },
       "interval": "1m",
-      "id": 15
+      "id": 16
     },
     {
       "type": "timeseries",
@@ -1132,7 +1216,7 @@
         }
       },
       "interval": "1m",
-      "id": 16
+      "id": 17
     },
     {
       "type": "timeseries",
@@ -1210,7 +1294,7 @@
         }
       },
       "interval": "1m",
-      "id": 17
+      "id": 18
     },
     {
       "type": "row",
@@ -1447,7 +1531,7 @@
               }
             }
           ],
-          "id": 19
+          "id": 20
         }
       ],
       "gridPos": {
@@ -1456,7 +1540,7 @@
         "w": 24,
         "h": 1
       },
-      "id": 18
+      "id": 19
     }
   ]
 }
