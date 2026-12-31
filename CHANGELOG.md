@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/code6x/android-otel-device-agent/compare/v0.8.1...v0.9.0) (2026-12-31)
+
+
+### New
+
+* the app can log in at an OpAMP server ([#136](https://github.com/code6x/android-otel-device-agent/issues/136)) ([1e71bcb](https://github.com/code6x/android-otel-device-agent/commit/1e71bcbf0b29dfe19239e935fa4cf82ad4a1b995))
+
+
+### Fixed
+
+* a device without a battery no longer reports 0 % and can update itself ([#129](https://github.com/code6x/android-otel-device-agent/issues/129)) ([6ebb5fc](https://github.com/code6x/android-otel-device-agent/commit/6ebb5fc56f09bc7adc4ee77a3a6362b0b2176107))
+* a login is not sent to another server when an address holds a backslash ([#135](https://github.com/code6x/android-otel-device-agent/issues/135)) ([cd76070](https://github.com/code6x/android-otel-device-agent/commit/cd760703df802a06ab5c993b9664c852da6e6e3b))
+* values after a start of a device without a clock battery have the right date ([#133](https://github.com/code6x/android-otel-device-agent/issues/133)) ([addaeca](https://github.com/code6x/android-otel-device-agent/commit/addaeca878ffb17a67962f3c39c75c83dd2d0e6b))
+
 ## [0.8.1](https://github.com/code6x/android-otel-device-agent/compare/v0.8.0...v0.8.1) (2026-12-29)
 
 
