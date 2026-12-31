@@ -220,7 +220,8 @@ class LayersTest {
     @Test fun headers_stayWithTheirServer() {
         val low = Triple("https://a.example/v1/metrics", null, listOf("Low"))
         // Another scheme, host or port, for either endpoint.
-        for (url in listOf("http://a.example/v1/metrics", "https://b.example/v1/metrics", "https://a.example:8443/v1/metrics", "https://a.example@b.example/")) {
+        for (url in listOf("http://a.example/v1/metrics", "https://b.example/v1/metrics", "https://a.example:8443/v1/metrics", "https://a.example@b.example/",
+            "https://b.example\\@a.example:443/", "https://b.example\\a.example/")) {
             assertHeaders(emptyList(), true, load(low, Triple(url, null, emptyList())))
             assertHeaders(emptyList(), true, load(low, Triple(null, url, emptyList())))
             assertHeaders(listOf("High"), true, load(low, Triple(url, null, listOf("High"))))
