@@ -86,6 +86,9 @@ one device on the map, the streets around it. They get no device name. You can c
 | `DeviceStorageFull` | More than 90 % of `/data` is used | With less, or a day after the last reading |
 | `DeviceDataDropped` | The app dropped readings in the last day | After a day |
 
+A device that is often without power, for example a box in a car, gives `DeviceNoData` each time. Set its
+`wake_policy` to `never`, or leave it out of that rule.
+
 Why these times:
 
 - **A phone that sleeps is not a problem.** With the default

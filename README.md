@@ -810,7 +810,7 @@ With any `wake_policy`, Android may also wake the phone for a moment about
 every 15 minutes, for the check that
 [restarts the service](#what-restarts-the-service).
 
-On battery, Android's Doze mode allows such alarms only about once in 9
+On battery, or without a battery, Android's Doze mode allows such alarms only about once in 9
 minutes, unless the app is on the battery optimisation allow-list (setup
 checklist).
 
