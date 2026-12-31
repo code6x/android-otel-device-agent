@@ -386,7 +386,11 @@ default. Example (all keys):
     "interval": 900,
     "wake_policy": "never"
   },
-  "opamp": { "enabled": true, "endpoint": "wss://opamp.example.com/v1/opamp" },
+  "opamp": {
+    "enabled": true,
+    "endpoint": "wss://opamp.example.com/v1/opamp",
+    "headers": { "Authorization": "Bearer REPLACE_ME" }
+  },
   "self_update": { "mode": "off", "interval": 86400, "metered": false }
 }
 ```
@@ -424,6 +428,7 @@ default. Example (all keys):
 | `battery_save.wake_policy` | `never` | Used in place of `wake_policy` in this mode. `always` keeps the readings on time, and costs more |
 | `opamp.enabled` | `true` | `false`: no OpAMP connection, and the stored OpAMP config is not used. See [Remote config](#remote-config) |
 | `opamp.endpoint` | empty | OpAMP server: `ws://` or `wss://` (WebSocket), `http://` or `https://` (polling every 30 s). Empty: OpAMP is off |
+| `opamp.headers` | none | HTTP headers for the connection to the OpAMP server, for example `{"Authorization": "Bearer TOKEN"}` for a login. The rules of `exporter.headers` count here too, and a value must be ASCII. The headers of the connection itself, for example `Content-Type`, `Upgrade` and `Sec-WebSocket-*`, cannot be set. With `ws://` and `http://` anybody on the way can read a login |
 | `self_update.mode` | `off` | [Self-update](#self-update) from GitHub. `off`, `notify` (a notification when there is a new version) or `install` (download and install it) |
 | `self_update.interval` | `86400` | Seconds between two checks, 3600–604800. Android chooses the moment, so a check can come later |
 | `self_update.metered` | `false` | `true`: also use a metered network, for example mobile data |
@@ -505,7 +510,7 @@ Headers stay with their server: when a layer sets an exporter endpoint on
 another server (scheme, host, port or `Host` header), the headers from the layers under it are
 not used, and the screen shows a warning. Set the headers for the new server in
 the same layer or a later one; headers set before any endpoint go to the first
-endpoint that a later layer sets.
+endpoint that a later layer sets. The same is true for `opamp.endpoint` and `opamp.headers`.
 
 ### Managed configurations
 
@@ -574,6 +579,8 @@ with the name `""` (or as the only file).
   when it has no config for this agent, also after a reconnect or a restart.
   The last good config stays.
 - The app does not follow redirects of the OpAMP server: set the final address.
+- `opamp.headers` can hold a login. The app sends them only to the server they were set for, and does not show or
+  report their values.
 - The OpAMP config may not change `opamp.*` keys (a server cannot cut itself
   off), not `shell.access` (only the user of the phone can give root), and nothing that turns on
   or changes the [location](#location-optional). Such

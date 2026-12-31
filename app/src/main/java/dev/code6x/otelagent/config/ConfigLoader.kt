@@ -98,14 +98,17 @@ object ConfigLoader {
     """.trimIndent()
 
     private val HEADERS = listOf("exporter", "headers")
+    private val OPAMP_HEADERS = listOf("opamp", "headers")
+    private val HEADER_MAPS = listOf(HEADERS, OPAMP_HEADERS)
     private val ATTRIBUTES = listOf("resource", "attributes")
     private val LOCATION = listOf("collectors", LocationCollector.NAME)
 
     /** Objects whose keys are free (any name, text values). */
-    private val FREE_MAPS = setOf(HEADERS, ATTRIBUTES)
+    private val FREE_MAPS = setOf(HEADERS, OPAMP_HEADERS, ATTRIBUTES)
 
     private val EXPORTER_ENDPOINTS = listOf(listOf("exporter", "endpoint"), listOf("exporter", "logs_endpoint"))
-    private val ENDPOINTS = EXPORTER_ENDPOINTS + listOf(listOf("opamp", "endpoint"))
+    private val OPAMP_ENDPOINTS = listOf(listOf("opamp", "endpoint"))
+    private val ENDPOINTS = EXPORTER_ENDPOINTS + OPAMP_ENDPOINTS
 
     private val defaultsLayer: Map<List<String>, Any> by lazy { flatten(DEFAULTS_JSON) }
 
@@ -121,6 +124,9 @@ object ConfigLoader {
 
     /** Android reads these as settings of the connection, and throws on another value. */
     private val ANDROID_HEADERS = setOf("x-android-protocols", "x-android-transports")
+
+    /** The connection to the OpAMP server sets these itself. */
+    private val CONNECTION_HEADERS = setOf("connection", "content-encoding", "content-length", "content-type", "transfer-encoding", "upgrade")
 
     /** Without the text of the parser: on Android it holds the whole input, so also the header values. */
     const val BAD_JSON = "not valid JSON (it must be one object in { })"
@@ -146,9 +152,9 @@ object ConfigLoader {
      * have put "Name: value" there, or a value as a key.
      */
     private fun label(p: List<String>): String {
-        val header = p.getOrNull(HEADERS.size)
-        if (header == null || p.subList(0, HEADERS.size) != HEADERS || isHeader(p) && header.all(::tokenChar)) return p.joinToString(" > ")
-        return "${HEADERS.joinToString(" > ")} > ${header.takeWhile(::tokenChar)}..."
+        val map = HEADER_MAPS.firstOrNull { p.size > it.size && p.subList(0, it.size) == it }
+        if (map == null || isHeader(p) && p.last().all(::tokenChar)) return p.joinToString(" > ")
+        return "${map.joinToString(" > ")} > ${p[map.size].takeWhile(::tokenChar)}..."
     }
 
     private fun walk(obj: JSONObject, path: List<String>, out: MutableMap<List<String>, Any>) {
@@ -170,13 +176,13 @@ object ConfigLoader {
         val warnings = mutableListOf<String>()
         // Headers belong to the servers they were set for: the ones in use when a layer set them,
         // or, when no endpoint was set yet, the first ones that a later layer sets.
-        var servers = emptySet<String>()
+        val owners = listOf(HeaderOwner(HEADERS, EXPORTER_ENDPOINTS), HeaderOwner(OPAMP_HEADERS, OPAMP_ENDPOINTS))
         for ((source, json) in layers) {
             val layer = LinkedHashMap<List<String>, ConfigEntry>()
             for ((p, v) in flatten(json)) {
                 if (source == Source.OPAMP && p[0] == "opamp") {
                     // The server must not move or turn off its own connection.
-                    warnings += "${p.joinToString(" > ")} (${source.label}): not allowed from OpAMP, not used"
+                    warnings += "${label(p)} (${source.label}): not allowed from OpAMP, not used"
                     continue
                 }
                 if (source != Source.LOCAL_FILE && p[0] == "shell") {
@@ -195,16 +201,18 @@ object ConfigLoader {
                 }
                 layer[p] = ConfigEntry(p, v, source)
             }
-            val now = servers(merged + layer)
-            val old = merged.keys.filter { isHeader(it) }
-            if (servers.isNotEmpty() && !servers.containsAll(now) && old.isNotEmpty()) {
-                merged.keys.removeAll(old.toSet())
-                warnings += "exporter > headers (${source.label}): this layer sets an endpoint or a Host header of another server, " +
-                    "so headers from the layers under it are not used: ${old.joinToString { it.last() }}"
+            for (o in owners) {
+                val now = o.serversOf(merged + layer)
+                val old = merged.keys.filter { isHeader(it, o.headers) }
+                if (o.servers.isNotEmpty() && !o.servers.containsAll(now) && old.isNotEmpty()) {
+                    merged.keys.removeAll(old.toSet())
+                    warnings += "${o.headers.joinToString(" > ")} (${source.label}): this layer sets an endpoint or a Host header of another server, " +
+                        "so headers from the layers under it are not used: ${old.joinToString { it.last() }}"
+                }
             }
             merged += layer
             // After the change, so a header that was removed does not count.
-            servers(merged).let { if (it.isNotEmpty()) servers = it }
+            for (o in owners) o.serversOf(merged).let { if (it.isNotEmpty()) o.servers = it }
         }
         val config = build(merged.mapValues { it.value.value })
         for (name in AgentConfig.PACKAGE_COLLECTORS) {
@@ -215,17 +223,21 @@ object ConfigLoader {
         return LoadedConfig(config, merged.values.toList(), warnings)
     }
 
-    private fun isHeader(p: List<String>) = p.size == HEADERS.size + 1 && p.subList(0, HEADERS.size) == HEADERS
+    private fun isHeader(p: List<String>, map: List<String>) = p.size == map.size + 1 && p.subList(0, map.size) == map
 
-    /**
-     * The servers of the metrics and the logs endpoint; empty when none is set. A Host header is
-     * part of it: a proxy can choose the server by it.
-     */
-    private fun servers(m: Map<List<String>, ConfigEntry>): Set<String> {
-        val urls = EXPORTER_ENDPOINTS.map { (m[it]?.value as? String).orEmpty().trim() }.filter { it.isNotEmpty() }
-        if (urls.isEmpty()) return emptySet()
-        val hosts = m.filterKeys { isHeader(it) && it.last().equals("Host", ignoreCase = true) }.values
-        return (urls.map { Endpoints.server(it) } + hosts.map { "Host ${it.value}" }).toSet()
+    private fun isHeader(p: List<String>) = HEADER_MAPS.any { isHeader(p, it) }
+
+    /** The [headers] of the exporter or of OpAMP, and the [servers] of its [endpoints] in the layers read before. */
+    private class HeaderOwner(val headers: List<String>, val endpoints: List<List<String>>) {
+        var servers = emptySet<String>()
+
+        /** Empty when no endpoint is set. A Host header is part of it: a proxy can choose the server by it. */
+        fun serversOf(m: Map<List<String>, ConfigEntry>): Set<String> {
+            val urls = endpoints.map { (m[it]?.value as? String).orEmpty().trim() }.filter { it.isNotEmpty() }
+            if (urls.isEmpty()) return emptySet()
+            val hosts = m.filterKeys { isHeader(it, headers) && it.last().equals("Host", ignoreCase = true) }.values
+            return (urls.map { Endpoints.server(it) } + hosts.map { "Host ${it.value}" }).toSet()
+        }
     }
 
     /** True for a value of the collector `location` that only the local config can set. */
@@ -278,14 +290,26 @@ object ConfigLoader {
         }
         // HttpURLConnection throws on a bad header, and its message can hold the value.
         // One line break at the end is normal for a token read from a file: Android removes it, so do we.
-        val headers = freeMap(HEADERS).mapValues { it.value.removeSuffix("\n").removeSuffix("\r") }
-        for ((k, v) in headers) {
-            if (k.isEmpty() || !k.all(::tokenChar) || k.lowercase() in ANDROID_HEADERS) {
-                throw ConfigException("${name(HEADERS + k)}: not a valid HTTP header name, or reserved by Android")
+        fun headers(map: List<String>): Map<String, String> {
+            val out = freeMap(map).mapValues { it.value.removeSuffix("\n").removeSuffix("\r") }
+            for ((k, v) in out) {
+                if (k.isEmpty() || !k.all(::tokenChar) || k.lowercase() in ANDROID_HEADERS) {
+                    throw ConfigException("${name(map + k)}: not a valid HTTP header name, or reserved by Android")
+                }
+                if (v.any { it < ' ' && it != '\t' || it == '\u007f' }) {
+                    throw ConfigException("${name(map + k)}: the value must not have control characters (it is not shown here)")
+                }
             }
-            if (v.any { it < ' ' && it != '\t' || it == '\u007f' }) {
-                throw ConfigException("${name(HEADERS + k)}: the value must not have control characters (it is not shown here)")
+            return out
+        }
+        val headers = headers(HEADERS)
+        val opampHeaders = headers(OPAMP_HEADERS)
+        for ((k, v) in opampHeaders) {
+            if (k.lowercase().let { it in CONNECTION_HEADERS || it.startsWith("sec-websocket-") }) {
+                throw ConfigException("${name(OPAMP_HEADERS + k)}: the connection sets this header itself")
             }
+            // OkHttp throws on another character, and its message can hold the value.
+            if (v.any { it > '~' }) throw ConfigException("${name(OPAMP_HEADERS + k)}: the value must be ASCII (it is not shown here)")
         }
         // The OpenTelemetry SDK throws on any other name, and the service would not start.
         val attributes = freeMap(ATTRIBUTES)
@@ -380,7 +404,7 @@ object ConfigLoader {
                 minDistanceMetres = long("collectors", LocationCollector.NAME, "min_distance", min = 0, max = 100_000).toInt(),
                 precise = precise,
             ),
-            opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint),
+            opamp = OpampConfig(enabled = bool("opamp", "enabled"), endpoint = opampEndpoint, headers = opampHeaders),
             selfUpdate = SelfUpdateConfig(
                 mode = updateMode,
                 intervalSeconds = long("self_update", "interval", min = 3600, max = 7L * 86400).toInt(),

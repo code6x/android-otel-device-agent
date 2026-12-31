@@ -347,9 +347,9 @@ class AgentService : Service() {
 
     /** Starts, stops or restarts the OpAMP client to match the config. When off: no connection. */
     private fun updateOpamp() {
-        val want = loaded.config.opamp.let { if (it.on) it.endpoint else null }
+        val want = loaded.config.opamp.takeIf { it.on }
         val current = opamp
-        if (current != null && current.endpoint == want) {
+        if (current != null && current.endpoint == want?.endpoint && current.headers == want.headers) {
             current.configChanged()
             return
         }
@@ -358,7 +358,7 @@ class AgentService : Service() {
         AgentState.opampStatus = "off"
         if (destroyed || want == null) return
         try {
-            opamp = OpampAgent(want, store, instanceUid(), { ConfigLoader.effectiveJson(loaded.entries) }, { reload() })
+            opamp = OpampAgent(want.endpoint, want.headers, store, instanceUid(), { ConfigLoader.effectiveJson(loaded.entries) }, { reload() })
                 .also { it.start() }
         } catch (e: Exception) {
             AgentState.opampStatus = "could not start: ${e.javaClass.simpleName}: ${Endpoints.safeText("${e.message}")}"
