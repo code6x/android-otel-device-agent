@@ -90,6 +90,16 @@ class CollectorMappingTest {
         assertEquals(setOf("unknown"), r.current("device.battery.health", "battery.health"))
     }
 
+    @Test fun noBattery() {
+        // What an Android box for a car gives.
+        val s = BatterySnapshot(0, 100, 0, 0, 3, 0, 1, null, null, null, present = false)
+        assertEquals(emptyList<Reading>(), BatteryCollector.map(s))
+        assertTrue(BatteryCollector.map(s.copy(present = true)).isNotEmpty())
+        assertTrue(BatteryCollector.hasPower(present = false, plugged = false))
+        assertFalse(BatteryCollector.hasPower(present = true, plugged = false))
+        assertTrue(BatteryCollector.hasPower(present = true, plugged = true))
+    }
+
     @Test fun chargeTimeLeft() {
         val charging = "hw.battery.state" to "charging"
         fun left(status: Int, ms: Long?) =

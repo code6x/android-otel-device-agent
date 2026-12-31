@@ -70,8 +70,8 @@ The app can update itself from
 **With a mode other than `off`, the app talks to GitHub,** which then sees the IP address of
 the phone. It sends nothing else about the phone.
 
-- **When:** from **Start** until **Stop**, once in `self_update.interval` (a day), when the battery and
-  the free storage are not low. A metered network, for example mobile data, is used only with `self_update.metered`.
+- **When:** from **Start** until **Stop**, once in `self_update.interval` (a day), when the battery (if there
+  is one) and the free storage are not low. A metered network, for example mobile data, is used only with `self_update.metered`.
 - **What:** the newest release that is not a pre-release. The address is fixed in the app. Before
   the install the app compares the size and the sha256 with those from GitHub, and checks that it is the
   same app in a higher version. Android itself refuses an APK with another signing key.
@@ -784,6 +784,8 @@ So `wake_policy` decides whether the timer wakes the CPU:
 | `never` | does not wake the CPU | does not wake the CPU | None from waking. Readings may come late (minutes apart) when the screen is off |
 | `when_charging` (**default**) | wakes the CPU for each reading | does not wake the CPU | None on battery (the charger pays for the wakes). On battery, readings may come late |
 | `always` | wakes the CPU for each reading | wakes the CPU for each reading | The CPU wakes once per interval (60 s by default) for a short time. This keeps the readings on time, but uses more battery than the other values. A longer interval costs less. |
+
+A device without a battery, for example a TV box, counts as on the charger.
 
 How the app wakes the CPU: an exact alarm (`setExactAndAllowWhileIdle`) for
 each reading, and a short wake lock until the reading is sent, for one minute at
