@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.PersistableBundle
 import android.util.Log
+import dev.code6x.otelagent.collect.BatteryCollector
 import dev.code6x.otelagent.config.SelfUpdateConfig
 import dev.code6x.otelagent.config.UpdateMode
 
@@ -52,19 +53,22 @@ class UpdateJob : JobService() {
                     if (jobs.getPendingJob(JOB_ID) != null) cancel(context)
                     return
                 }
+                val battery = BatteryCollector.isPresent(context)
+                // With no battery the text differs, so that a job of an older version, which waits for the battery, is replaced.
+                val key = if (battery) "$config" else "$config, no battery"
                 // To schedule it again starts its period again, so only when something has changed.
-                if (jobs.getPendingJob(JOB_ID)?.extras?.getString(CONFIG) == "$config") return
+                if (jobs.getPendingJob(JOB_ID)?.extras?.getString(CONFIG) == key) return
                 val answer = jobs.schedule(
                     JobInfo.Builder(JOB_ID, ComponentName(context, UpdateJob::class.java))
                         .setPeriodic(config.intervalSeconds * 1000L)
                         .setPersisted(true) // Kept after a reboot.
                         .setRequiredNetworkType(if (config.metered) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED)
-                        .setRequiresBatteryNotLow(true)
+                        .setRequiresBatteryNotLow(battery) // Without a battery Android says that it is low, for ever.
                         .setRequiresStorageNotLow(true) // The last space is for the data that waits.
-                        .setExtras(PersistableBundle().apply { putString(CONFIG, "$config") })
+                        .setExtras(PersistableBundle().apply { putString(CONFIG, key) })
                         .build(),
                 )
-                if (answer == JobScheduler.RESULT_SUCCESS) Log.i(AgentService.TAG, "update job scheduled: $config")
+                if (answer == JobScheduler.RESULT_SUCCESS) Log.i(AgentService.TAG, "update job scheduled: $key")
                 else Log.e(AgentService.TAG, "update job not scheduled: Android refused it")
             } catch (e: RuntimeException) {
                 Log.e(AgentService.TAG, "update job not scheduled", e)

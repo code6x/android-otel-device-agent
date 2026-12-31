@@ -23,9 +23,14 @@ data class BatterySnapshot(
     val cycleCount: Int?,
     /** computeChargeTimeRemaining(); -1 when Android has no value. */
     val chargeTimeLeftMs: Long? = null,
+    /** False on a device without a battery, for example a TV box. */
+    val present: Boolean = true,
 )
 
-/** What battery save mode looks at. [level] is in percent; null when it is not known (or there is no battery). */
+/**
+ * What battery save mode and the wake policy look at. [charging] is also true without a battery. [level] is in
+ * percent; null when it is not known (or there is no battery).
+ */
 data class PhonePower(val charging: Boolean, val saver: Boolean, val level: Int?)
 
 class BatteryCollector(private val context: Context, private val currentUnit: () -> CurrentUnit) : Collector {
@@ -94,6 +99,8 @@ class BatteryCollector(private val context: Context, private val currentUnit: ()
 
         /** [unit] is the unit of the raw current (not AUTO; AUTO is read as µA). */
         fun map(s: BatterySnapshot, unit: CurrentUnit = CurrentUnit.MICRO_A): List<Reading> {
+            // Without a battery Android still gives values: 0 %, 0 V, "discharging", no charger.
+            if (!s.present) return emptyList()
             val out = mutableListOf<Reading>()
             if (s.level >= 0 && s.scale > 0) out += Reading(Metrics.BATTERY_CHARGE, s.level.toDouble() / s.scale)
             s.voltageMv?.takeIf { it > 0 }?.let { out += Reading(Metrics.BATTERY_VOLTAGE, it / 1000.0) }
@@ -119,6 +126,14 @@ class BatteryCollector(private val context: Context, private val currentUnit: ()
 
         private fun isCharging(i: Intent?): Boolean = (i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
 
+        /** True on a charger, and always without a battery: then the power can only come from outside. */
+        fun hasPower(present: Boolean, plugged: Boolean): Boolean = plugged || !present
+
+        /** False on a device without a battery. */
+        fun isPresent(context: Context): Boolean = isPresent(stickyIntent(context))
+
+        private fun isPresent(i: Intent?): Boolean = i?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true) ?: true
+
         /** The battery level in percent; null without a battery or a value. */
         fun percent(present: Boolean, level: Int, scale: Int): Int? =
             if (present && level >= 0 && scale > 0) level * 100 / scale else null
@@ -126,11 +141,11 @@ class BatteryCollector(private val context: Context, private val currentUnit: ()
         fun power(context: Context): PhonePower {
             val i = stickyIntent(context)
             return PhonePower(
-                charging = isCharging(i),
+                charging = hasPower(isPresent(i), isCharging(i)),
                 saver = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true,
                 level = i?.let {
                     percent(
-                        it.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true),
+                        isPresent(it),
                         it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
                         it.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
                     )
@@ -159,6 +174,7 @@ class BatteryCollector(private val context: Context, private val currentUnit: ()
                 chargeCounterMicroAh = counter,
                 cycleCount = cycles,
                 chargeTimeLeftMs = if (Build.VERSION.SDK_INT >= 28) bm?.computeChargeTimeRemaining() else null,
+                present = isPresent(i),
             )
         }
     }
