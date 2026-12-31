@@ -38,6 +38,7 @@ class OpampAgentTest {
     private inner class Setup(private val always: Boolean) : AutoCloseable {
         @Volatile var offer = "0a" to """{"wake_policy": "never"}"""
         @Volatile private var offline = false
+        @Volatile var code = 200
         @Volatile private var lost = 0
         private var messages = 0
         private var last = RemoteConfigStatus.Builder().build()
@@ -51,7 +52,7 @@ class OpampAgentTest {
         })
         private val tick = Executors.newSingleThreadExecutor()
         private val agent = OpampAgent(
-            endpoint, store, ByteArray(16) { 1 }, { ConfigLoader.effectiveJson(store.load().entries) }, { reload() },
+            endpoint, mapOf("Authorization" to "Basic dGVzdA=="), store, ByteArray(16) { 1 }, { ConfigLoader.effectiveJson(store.load().entries) }, { reload() },
         )
 
         private fun reload() {
@@ -61,7 +62,9 @@ class OpampAgentTest {
         private fun answer(s: Socket) {
             val input = DataInputStream(s.getInputStream())
             fun line() = generateSequence { input.readByte().toInt().toChar() }.takeWhile { it != '\n' }.joinToString("").trim()
-            val length = generateSequence { line().ifEmpty { null } }.toList()
+            val head = generateSequence { line().ifEmpty { null } }.toList()
+            assertEquals(listOf("Basic dGVzdA=="), head.filter { it.startsWith("authorization:", ignoreCase = true) }.map { it.substringAfter(':').trim() })
+            val length = head
                 .single { it.startsWith("content-length:", ignoreCase = true) }.substringAfter(':').trim().toInt()
             val message = AgentToServer.ADAPTER.decode(ByteArray(length).also { input.readFully(it) })
             val (hash, body) = offer
@@ -82,7 +85,7 @@ class OpampAgentTest {
                 }
             }
             val out = answer.build().encode()
-            s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray() + out)
+            s.getOutputStream().write("HTTP/1.1 $code X\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray() + out)
         }
 
         fun start() {
@@ -231,6 +234,14 @@ class OpampAgentTest {
         nextMessage()
         expect()
         assertEquals("connected; config 0b refused: $reason", AgentState.opampStatus)
+    }
+
+    @Test fun theScreenShowsThatTheServerRefusesTheLogin() = Setup(always = false).use { s ->
+        s.code = 401
+        s.start()
+        val end = System.nanoTime() + 10_000_000_000
+        while (!AgentState.opampStatus.startsWith("connect failed") && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals("connect failed: IOException: HTTP 401", AgentState.opampStatus)
     }
 
     @Test fun noStatusIsSentWhenItDidNotChange() = withBothServers {

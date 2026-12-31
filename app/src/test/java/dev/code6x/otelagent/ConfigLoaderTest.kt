@@ -377,6 +377,18 @@ class ConfigLoaderTest {
         }
     }
 
+    @Test fun opampHeaders() {
+        fun doc(name: String, value: String) = """{"opamp": {"headers": {${JSONObject.quote(name)}: ${JSONObject.quote(value)}}}}"""
+        val l = local(doc("Authorization", "Bearer secret\n"))
+        assertEquals(mapOf("Authorization" to "Bearer secret"), l.config.opamp.headers)
+        assertTrue(l.entries.joinToString("\n") { ConfigLoader.display(it) }.contains("opamp > headers > Authorization = (hidden)  [local file]"))
+        assertFalse(ConfigLoader.effectiveJson(l.entries).contains("secret"))
+        for ((name, value) in listOf("Upgrade" to "secret", "Sec-WebSocket-Key" to "secret", "X" to "secret\u0000", "X" to "secré", "X Y" to "secret", "X: secret" to "")) {
+            val e = assertThrows(ConfigException::class.java) { local(doc(name, value)) }
+            assertTrue(e.message, e.message!!.startsWith("opamp > headers > ") && "secr" !in e.message!!)
+        }
+    }
+
     @Test fun headerValuesAreHiddenOnScreen() {
         val l = local("""{"exporter": {"headers": {"Authorization": "Bearer secret"}}}""")
         val text = l.entries.joinToString("\n") { ConfigLoader.display(it) }

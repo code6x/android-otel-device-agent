@@ -238,6 +238,38 @@ class LayersTest {
         assertHeaders(listOf("Low"), false, load(logs, Triple("https://b.example/v1/metrics", null, emptyList())))
     }
 
+    @Test fun opampHeaders_stayWithTheirServer() {
+        fun load(managed: String) = Layers.merge(
+            listOf(
+                Source.LOCAL_FILE to """{"exporter": {"headers": {"E": "x"}}, "opamp": {"endpoint": "wss://a.example/v1/opamp", "headers": {"Authorization": "token-a"}}}""",
+                Source.MANAGED to managed,
+            ), null,
+        )
+        for (same in listOf("wss://a.example/other", "wss://a.example:443/")) {
+            val l = load("""{"opamp": {"endpoint": "$same"}}""")
+            assertEquals(mapOf("Authorization" to "token-a"), l.config.opamp.headers)
+            assertEquals(emptyList<String>(), l.warnings)
+        }
+        for (other in listOf("ws://a.example/v1/opamp", "wss://b.example/v1/opamp", "wss://b.example\\@a.example:443/")) {
+            val l = load("""{"opamp": {"endpoint": ${JSONObject.quote(other)}}}""")
+            assertEquals(emptyMap<String, String>(), l.config.opamp.headers)
+            assertTrue(l.warnings.single(), l.warnings.single().startsWith("opamp > headers (managed)") && "token-a" !in l.warnings.single())
+            // The headers of the exporter are of another connection.
+            assertEquals(mapOf("E" to "x"), l.config.exporter.headers)
+        }
+        // Another server for the values changes nothing for OpAMP.
+        assertEquals(mapOf("Authorization" to "token-a"), load("""{"exporter": {"endpoint": "https://b.example/"}}""").config.opamp.headers)
+    }
+
+    @Test fun opampHeaders_cannotComeFromOpamp() {
+        val base = listOf(Source.LOCAL_FILE to """{"exporter": {"endpoint": "https://a.example/"}, "opamp": {"endpoint": "wss://a.example/", "headers": {"X": "token-a"}}}""")
+        val l = Layers.merge(base, """{"opamp": {"headers": {"X": "token-b"}}}""")
+        assertEquals(mapOf("X" to "token-a"), l.config.opamp.headers)
+        assertFalse(l.warnings.toString(), l.warnings.any { it.contains("token-") })
+        val line = Layers.merge(base, """{"opamp": {"headers": {"Authorization: Bearer token-b": ""}}}""").warnings.toString()
+        assertTrue(line, "opamp > headers > Authorization" in line && "token-" !in line)
+    }
+
     @Test fun headers_setBeforeAnyEndpointGoToTheFirstOne() {
         val token = Triple(null, null, listOf("Low"))
         assertHeaders(listOf("Low"), false, load(token, Triple("https://a.example/", "https://b.example/", emptyList())))

@@ -139,7 +139,7 @@ data class BatterySaveConfig(
 data class BufferConfig(val maxBytes: Long, val maxAgeSeconds: Long)
 
 /** The OpAMP server. The client runs only when enabled and the endpoint is set. */
-data class OpampConfig(val enabled: Boolean, val endpoint: String) {
+data class OpampConfig(val enabled: Boolean, val endpoint: String, val headers: Map<String, String> = emptyMap()) {
     val on: Boolean get() = enabled && endpoint.isNotEmpty()
 }
 

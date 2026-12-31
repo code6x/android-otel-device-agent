@@ -39,6 +39,7 @@ import java.time.Duration
  */
 class OpampAgent(
     val endpoint: String,
+    val headers: Map<String, String>,
     private val store: ConfigStore,
     private val instanceUid: ByteArray,
     private val effectiveJson: () -> String,
@@ -63,7 +64,13 @@ class OpampAgent(
         AgentState.opampStatus = "connecting"
         val delay = PeriodicDelay.ofFixedDuration(Duration.ofSeconds(30))
         // No redirects: the config is kept for this endpoint, so it must come from this server.
-        val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
+        val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                for ((name, value) in headers) request.header(name, value)
+                chain.proceed(request.build())
+            }
+            .build()
         val service: RequestService = if (endpoint.startsWith("ws")) {
             WebSocketRequestService.create(OkHttpWebSocket.create(endpoint, http), delay)
         } else {
@@ -156,11 +163,14 @@ class OpampAgent(
      * Without a connection the library (1.63.0) forgets what the message held, for example a config
      * status. It keeps that for the next message when the sender fails in any other way, so here a
      * network error is such a failure. The library then does not call onConnectFailed: [onFailed] does.
+     * An answer that is not OK, for example 401 for a wrong login, is reported here too: the library tells nobody.
      * Still forgotten: what was sent when the answer is OK but cannot be read, as from a login page.
      */
     private class KeepingHttpSender(private val sender: HttpSender, private val onFailed: (IOException) -> Unit) : HttpSender {
         override fun send(writer: HttpSender.BodyWriter, contentLength: Int): HttpSender.Response = try {
-            sender.send(writer, contentLength)
+            sender.send(writer, contentLength).also {
+                if (it.statusCode() !in 200..299) onFailed(IOException("HTTP ${it.statusCode()}"))
+            }
         } catch (e: IOException) {
             onFailed(e)
             throw UncheckedIOException(e)
