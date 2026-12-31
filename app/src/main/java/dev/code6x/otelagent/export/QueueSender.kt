@@ -136,9 +136,11 @@ class QueueSender(
                 blocked = e is UnknownHostException || e is ConnectException || !sendLess(files)
                 break
             } catch (e: RuntimeException) {
-                // For example a header that Java does not take.
+                // For example a header or a host name that Java does not take. Only the type: the message can hold the header value.
+                error = e.javaClass.simpleName
                 onFailure(SendFailure.OTHER)
-                throw e
+                blocked = true
+                break
             }
             when {
                 code in 200..299 -> {

@@ -139,8 +139,22 @@ data class BatterySaveConfig(
 data class BufferConfig(val maxBytes: Long, val maxAgeSeconds: Long)
 
 /** The OpAMP server. The client runs only when enabled and the endpoint is set. */
-data class OpampConfig(val enabled: Boolean, val endpoint: String, val headers: Map<String, String> = emptyMap()) {
+data class OpampConfig(
+    val enabled: Boolean,
+    val endpoint: String,
+    val headers: Map<String, String> = emptyMap(),
+    /** Only for a server with `http(s)://`. In use is [AgentConfig.opampPollSeconds]. */
+    val pollIntervalSeconds: Int = 30,
+) {
     val on: Boolean get() = enabled && endpoint.isNotEmpty()
+
+    /** Seconds between two pings on a WebSocket; 0: none. On battery each ping would keep the radio busy. */
+    fun pingSeconds(charging: Boolean): Int = if (charging && endpoint.startsWith("ws")) PING_SECONDS else 0
+
+    private companion object {
+        /** A dead connection is found after two of these, and opened again 30 seconds later. */
+        const val PING_SECONDS = 20
+    }
 }
 
 data class AgentConfig(
@@ -173,6 +187,17 @@ data class AgentConfig(
         location = location.copy(mode = LocationMode.PASSIVE),
     )
 
+    /**
+     * Seconds from a message to the OpAMP server to the next poll. Each export sends a message too, so in battery
+     * save mode ([saving]) the poll is so late that the export comes first. When nothing is exported, only a poll
+     * can bring a new config: then it is not later than [MAX_LONE_POLL].
+     */
+    fun opampPollSeconds(saving: Boolean): Int = when {
+        exporter.endpoint.isEmpty() || collectors.values.none { it.enabled } -> minOf(opamp.pollIntervalSeconds, MAX_LONE_POLL)
+        saving -> ConfigLoader.MAX_INTERVAL
+        else -> opamp.pollIntervalSeconds
+    }
+
     /** True when the timer may wake the CPU at some time, in save mode or outside it. */
     val mayWake: Boolean
         get() = wakePolicy != WakePolicy.NEVER ||
@@ -180,6 +205,7 @@ data class AgentConfig(
 
     companion object {
         const val DEFAULT_INTERVAL = 60
+        private const val MAX_LONE_POLL = 900
         /** Collectors that run shell commands, see [ShellAccess]. All are off by default. */
         val SHELL_COLLECTORS = listOf(
             "apps", "boot_reason", "batterystats", "thermal_sensors", "app_exits", "app_usage", "app_battery", "battery_capacity",

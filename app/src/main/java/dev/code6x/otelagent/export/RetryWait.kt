@@ -28,7 +28,7 @@ class RetryWait(private val clock: () -> Long) {
             if (failures > 0 && start - lastTryMs < seconds * 1000 - EARLY_MS) return null
             ends
         }
-        var result: SendResult? = null // It stays null after an exception, for example for a header that Java does not take.
+        var result: SendResult? = null // It stays null after an exception.
         try {
             return drain().also { result = it }
         } finally {

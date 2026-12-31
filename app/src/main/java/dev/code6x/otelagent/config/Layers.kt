@@ -76,6 +76,7 @@ object Layers {
     const val KEY_SAVE_WAKE_POLICY = "battery_save_wake_policy"
     const val KEY_OPAMP_ENABLED = "opamp_enabled"
     const val KEY_OPAMP_ENDPOINT = "opamp_endpoint"
+    const val KEY_OPAMP_POLL_INTERVAL = "opamp_poll_interval"
 
     /**
      * Turns managed configurations (the app restrictions, as a key-value map) into one config
@@ -112,6 +113,7 @@ object Layers {
             obj(doc, "opamp").put("enabled", on)
         }
         text(KEY_OPAMP_ENDPOINT)?.let { obj(doc, "opamp").put("endpoint", it) }
+        number(KEY_OPAMP_POLL_INTERVAL)?.let { obj(doc, "opamp").put("poll_interval", it) }
         return if (doc.length() == 0) null else ConfigLoader.parsing { doc.toString() }
     }
 }

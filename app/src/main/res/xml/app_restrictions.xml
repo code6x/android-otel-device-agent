@@ -56,4 +56,9 @@
         android:restrictionType="string"
         android:title="@string/r_opamp_endpoint"
         android:description="@string/r_opamp_endpoint_d" />
+    <restriction
+        android:key="opamp_poll_interval"
+        android:restrictionType="integer"
+        android:title="@string/r_opamp_poll_interval"
+        android:description="@string/r_opamp_poll_interval_d" />
 </restrictions>

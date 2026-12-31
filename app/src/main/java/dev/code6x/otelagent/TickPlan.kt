@@ -10,6 +10,7 @@ class TickPlan {
     private var plugReadAt: Long? = null
     private var saveDue: Long? = null
     private var saveAt: Long? = null
+    private var pingAt: Long? = null
     private val extra = mutableSetOf<String>()
 
     /** True until what [plugChanged] or [saveMayChange] put off is done: the CPU must be awake for it and its send. */
@@ -56,6 +57,17 @@ class TickPlan {
         }
         reset()
         return true
+    }
+
+    /**
+     * The WebSocket to the OpAMP server must be opened again for a plug change. 0: do it now; else the milliseconds
+     * to wait, so that a loose cable does not do it each time.
+     */
+    fun pingWait(now: Long): Long {
+        val wait = pingAt?.let { it + GAP_MS - now } ?: 0
+        if (wait > 0) return wait
+        pingAt = now
+        return 0
     }
 
     /**

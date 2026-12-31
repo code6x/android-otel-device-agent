@@ -40,6 +40,10 @@ import java.time.Duration
 class OpampAgent(
     val endpoint: String,
     val headers: Map<String, String>,
+    /** Between two pings on a WebSocket; 0: none. */
+    val pingSeconds: Int,
+    /** From a message to the next poll over HTTP. Asked after each message. */
+    private val pollSeconds: () -> Int,
     private val store: ConfigStore,
     private val instanceUid: ByteArray,
     private val effectiveJson: () -> String,
@@ -62,9 +66,14 @@ class OpampAgent(
 
     fun start() {
         AgentState.opampStatus = "connecting"
-        val delay = PeriodicDelay.ofFixedDuration(Duration.ofSeconds(30))
+        // The same after a failure: what a lost message held goes out with the next one, and an export sends one.
+        val poll = object : PeriodicDelay {
+            override fun getNextDelay() = Duration.ofSeconds(pollSeconds().toLong())
+            override fun reset() {}
+        }
         // No redirects: the config is kept for this endpoint, so it must come from this server.
         val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .pingInterval(Duration.ofSeconds(pingSeconds.toLong()))
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
                 for ((name, value) in headers) request.header(name, value)
@@ -72,9 +81,9 @@ class OpampAgent(
             }
             .build()
         val service: RequestService = if (endpoint.startsWith("ws")) {
-            WebSocketRequestService.create(OkHttpWebSocket.create(endpoint, http), delay)
+            WebSocketRequestService.create(OkHttpWebSocket.create(endpoint, http), PeriodicDelay.ofFixedDuration(Duration.ofSeconds(30)))
         } else {
-            HttpRequestService.create(KeepingHttpSender(OkHttpSender.create(endpoint, http), ::connectFailed), delay, delay)
+            HttpRequestService.create(KeepingHttpSender(OkHttpSender.create(endpoint, http), ::connectFailed), poll, poll)
         }
         val c = OpampClient.builder()
             .setRequestService(service)

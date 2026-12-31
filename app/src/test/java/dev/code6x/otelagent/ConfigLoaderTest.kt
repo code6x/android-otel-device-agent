@@ -159,6 +159,47 @@ class ConfigLoaderTest {
         }
     }
 
+    @Test fun opampPollInterval() {
+        fun poll(json: String) = local("""{"opamp": $json}""").also { assertTrue(it.warnings.isEmpty()) }.config.opamp.pollIntervalSeconds
+        assertEquals(30, poll("{}"))
+        assertEquals(30, poll("""{"poll_interval": 30}"""))
+        assertEquals(86400, poll("""{"poll_interval": 86400}"""))
+        for ((value, message) in listOf(
+            "29" to "must be from 30 to 86400",
+            "0" to "must be from 30 to 86400",
+            "86401" to "must be from 30 to 86400",
+            "60.5" to "must be a whole number",
+            "\"60\"" to "must be a number",
+        )) {
+            assertRejected("""{"opamp": {"poll_interval": $value}}""", "opamp > poll_interval: $message")
+        }
+    }
+
+    /** In battery save mode the export comes first; without exports only a poll can bring a new config. */
+    @Test fun opampPollSeconds() {
+        fun poll(json: String, saving: Boolean) = local(json).config.opampPollSeconds(saving)
+        val on = """"exporter": {"endpoint": "https://collector.example/v1/metrics"}, "opamp": {"poll_interval": 600}"""
+        assertEquals(600, poll("{$on}", saving = false))
+        assertEquals(86400, poll("{$on}", saving = true))
+        val off = AgentConfig.COLLECTORS.joinToString { """"$it": {"enabled": false}""" }
+        for (saving in listOf(true, false)) {
+            assertEquals(600, poll("""{"opamp": {"poll_interval": 600}}""", saving))
+            assertEquals(600, poll("""{$on, "collectors": {$off}}""", saving))
+            assertEquals(900, poll("""{"opamp": {"poll_interval": 901}}""", saving))
+            assertEquals(900, poll("""{${on.replace("600", "86400")}, "collectors": {$off}}""", saving))
+        }
+        assertEquals(86400, poll("{${on.replace("600", "86400")}}", saving = false))
+    }
+
+    @Test fun opampPingsOnlyOnAWebSocketAndOnTheCharger() {
+        fun ping(url: String, charging: Boolean) = local("""{"opamp": {"endpoint": "$url"}}""").config.opamp.pingSeconds(charging)
+        for (url in listOf("ws://opamp.example/", "wss://opamp.example/")) {
+            assertEquals(20, ping(url, charging = true))
+            assertEquals(0, ping(url, charging = false))
+        }
+        for (url in listOf("http://opamp.example/", "https://opamp.example/")) assertEquals(0, ping(url, charging = true))
+    }
+
     @Test fun compressionValues() {
         assertEquals(Compression.NONE, local("{}").config.exporter.compression)
         assertEquals(Compression.NONE, local("""{"exporter": {"compression": "none"}}""").config.exporter.compression)

@@ -128,6 +128,16 @@ class TickPlanTest {
         assertFalse(p.waits)
     }
 
+    /** Also with the battery collector off: then nothing else waits. */
+    @Test fun aLooseCableOpensTheWebSocketAgainOnlyAfterAPause() {
+        val p = TickPlan()
+        assertEquals(0L, p.pingWait(100_000))
+        assertEquals(29_000L, p.pingWait(101_000))
+        assertEquals(1_000L, p.pingWait(129_000))
+        assertEquals(0L, p.pingWait(130_000))
+        assertEquals(30_000L, p.pingWait(130_000))
+    }
+
     @Test fun nothingWaitsWhenTheBatteryCollectorGoesOff() {
         val p = TickPlan()
         p.due(0, hourly)
