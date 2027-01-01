@@ -115,6 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$KEYSTORE_B64" ] || { echo "::error::KEYSTORE_B64 is not set (docs/release.md)"; exit 1; }
+          # shellcheck disable=SC2012 # the names are version numbers
           APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           APK="android-otel-device-agent-$VERSION.apk"
           KEYSTORE="$RUNNER_TEMP/release.jks"
