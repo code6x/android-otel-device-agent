@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/code6x/android-otel-device-agent/compare/v0.10.0...v0.10.1) (2027-01-02)
+
+
+### Fixed
+
+* self-update asks for your OK on phones that refuse a silent install ([#146](https://github.com/code6x/android-otel-device-agent/issues/146)) ([945ea8e](https://github.com/code6x/android-otel-device-agent/commit/945ea8ef68ab07645497ffad13f8fc4f19dbffaa))
+
 ## [0.10.0](https://github.com/code6x/android-otel-device-agent/compare/v0.9.0...v0.10.0) (2026-12-31)
 
 
