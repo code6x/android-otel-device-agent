@@ -80,6 +80,9 @@ the phone. It sends nothing else about the phone.
   opens Android's own question. Only Android decides this, so it can ask in other cases too. When you
   remove the notification, the next check shows it again. After a restart of the phone or of the app this
   needs a new download.
+- **Xiaomi phones:** on HyperOS 3 the phone refused an update without a tap. Then the app asks you with the
+  same notification, and when the phone refuses that too, a notification opens the release page. When the
+  question fails for another reason, the app waits a week before it asks again.
 - **After it** the service starts again by itself, with the same config and the data that waits.
 - **When it does not work,** the old version goes on, and the app screen says why. After three downloads
   of one version that did not lead to an update, the app waits a week before each new try. A download

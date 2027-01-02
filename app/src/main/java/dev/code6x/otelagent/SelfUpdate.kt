@@ -63,7 +63,7 @@ data class UpdateState(
     /** The last check (wall clock), and why it did not work; empty: it worked. */
     val checkedMs: Long = 0,
     val checkError: String = "",
-    /** The version that the last good check found. All fields below are about this version. */
+    /** The version that the last good check found. All fields below are about this version, but not [noSilent]. */
     val newest: String = "",
     /** The notification of the mode `notify` was shown. */
     val notified: Boolean = false,
@@ -76,17 +76,48 @@ data class UpdateState(
     val session: Int = 0,
     /** How far the update is, or why it did not work. */
     val result: String = "",
+    /** The phone refused this version, also in a session that must ask the user. So only the release page is left. */
+    val blocked: Boolean = false,
+    /** The build of the system that refused an install without a question to the user; empty: none did. */
+    val noSilent: String = "",
 ) {
+    /** What the phone refused holds only for the [build] of the system that refused it: another one may be better. */
+    fun on(build: String): UpdateState =
+        if (noSilent.isEmpty() || noSilent == build) this else copy(blocked = false, noSilent = "")
+
+    /** Must a session ask the user? Else Android 12 and newer may install it without a tap. */
+    fun mustAsk(sdk: Int): Boolean = sdk < 31 || noSilent.isNotEmpty()
+
     /** The last good check found [version]. */
     fun found(version: String, now: Long): UpdateState = about(version).copy(checkedMs = now, checkError = "")
 
     /** Forgets all about another version. */
     fun about(version: String): UpdateState =
-        if (version == newest) this else UpdateState(checkedMs = checkedMs, checkError = checkError, newest = version)
+        if (version == newest) this else UpdateState(checkedMs = checkedMs, checkError = checkError, newest = version, noSilent = noSilent)
 
     /** Android asks the user, so this download was not in vain. It may need another one after each reboot. */
     fun asked(): UpdateState =
         copy(tries = 0, result = "Android waits for your OK. Tap on the notification, or press the button to start again")
+
+    /** Android did not install it: [end], and the text [why]. [build] is the one of the system. */
+    fun ended(end: UpdateEnd, why: String?, build: String): UpdateState {
+        val s = copy(session = 0, refused = end == UpdateEnd.SAID_NO, result = "not installed: $why")
+        return when (end) {
+            UpdateEnd.SAID_NO -> s
+            // [asked] has set the tries back. Without a pause such a phone would ask the user again after each check.
+            UpdateEnd.FAILED -> if (noSilent.isEmpty()) s else s.copy(tries = UpdatePlan.MAX_TRIES)
+            // The download was not in vain: the question comes next.
+            UpdateEnd.ASK_USER -> s.copy(
+                tries = 0, noSilent = build,
+                result = "this phone does not install it without your OK ($why). When no question comes, press the button",
+            )
+            // The notification of the mode `notify` was about something else.
+            UpdateEnd.OPEN_PAGE -> s.copy(
+                notified = false, blocked = true, noSilent = build,
+                result = "not installed: this phone refuses it, also with a question to you ($why). Install it from its release page",
+            )
+        }
+    }
 
     /**
      * Android has the APK and waits, and [committed] is the session that this process gave to it. A session from before a
@@ -99,6 +130,12 @@ data class UpdateState(
 /** What a check leads to. */
 enum class UpdateStep { NOTHING, NOTIFY, INSTALL, ASK_AGAIN }
 
+/**
+ * Why Android did not install the APK. [ASK_USER]: the phone refused an install that may be without a question, so now the
+ * user must be asked. [OPEN_PAGE]: it refused that too, so the user gets the release page. [FAILED]: all else.
+ */
+enum class UpdateEnd { SAID_NO, ASK_USER, OPEN_PAGE, FAILED }
+
 object UpdatePlan {
     /** After so many downloads of one version the job makes a pause before each new one. The button does not wait. */
     const val MAX_TRIES = 3
@@ -109,7 +146,9 @@ object UpdatePlan {
         release.code <= installed || mode == UpdateMode.OFF -> UpdateStep.NOTHING
         mode == UpdateMode.NOTIFY -> if (state.notified) UpdateStep.NOTHING else UpdateStep.NOTIFY
         waits -> UpdateStep.ASK_AGAIN
-        state.refused || state.tries >= MAX_TRIES && now - state.triedMs in 0 until PAUSE_MS -> UpdateStep.NOTHING
+        state.refused -> UpdateStep.NOTHING
+        state.blocked -> if (state.notified) UpdateStep.NOTHING else UpdateStep.NOTIFY
+        state.tries >= MAX_TRIES && now - state.triedMs in 0 until PAUSE_MS -> UpdateStep.NOTHING
         else -> UpdateStep.INSTALL
     }
 
@@ -119,6 +158,17 @@ object UpdatePlan {
      */
     fun saidNo(aborted: Boolean, message: String?, allowed: Boolean): Boolean =
         aborted && allowed && message.orEmpty().contains("User rejected permissions")
+
+    /**
+     * What an install that did not work leads to. [mustAsk]: see [UpdateState.mustAsk]. HyperOS of Xiaomi calls an install
+     * aborted with "Permission denied" when it refuses one without a question. Android itself has no such text for that.
+     */
+    fun end(aborted: Boolean, message: String?, allowed: Boolean, mustAsk: Boolean): UpdateEnd = when {
+        saidNo(aborted, message, allowed) -> UpdateEnd.SAID_NO
+        !aborted || !message.orEmpty().contains("Permission denied") -> UpdateEnd.FAILED
+        mustAsk -> UpdateEnd.OPEN_PAGE
+        else -> UpdateEnd.ASK_USER
+    }
 
     /** Checks what is in the downloaded APK; null: Android cannot read it. */
     fun checkApk(release: Release, installed: Int, name: String, apkName: String?, apkCode: Int?) {
