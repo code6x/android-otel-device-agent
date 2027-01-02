@@ -17,7 +17,9 @@ import android.os.Build
 import android.util.Log
 import dev.code6x.otelagent.config.ConfigStore
 import dev.code6x.otelagent.config.UpdateMode
+import org.json.JSONArray
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 
 /**
@@ -71,6 +73,7 @@ class Updater(private val context: Context, private val source: UpdateSource = U
     fun install(release: Release) = alone {
         change(context) { it.about(release.version) }
         val before = state(context)
+        var silent = false
         try {
             // Counted before: also a crash on the way is a try.
             change(context) {
@@ -78,10 +81,10 @@ class Updater(private val context: Context, private val source: UpdateSource = U
             }
             clean(context)
             val apk = release.apk()
-            val file = File(folder(context).apply { mkdirs() }, "update.apk")
+            val file = file(context).apply { parentFile?.mkdirs() }
             source.download(apk, file)
             checkApk(release, file)
-            commit(file)
+            silent = commit(file)
             Log.i(TAG, "update to ${release.version}: Android has the APK")
         } catch (e: Exception) {
             throw failed(e, "to ${release.version}") { why ->
@@ -89,7 +92,27 @@ class Updater(private val context: Context, private val source: UpdateSource = U
                 s.copy(session = 0, result = "not installed: $why")
             }
         } finally {
-            folder(context).deleteRecursively()
+            // Else [askUser] may need it. Then it stays until Android has ended the install.
+            if (!silent) folder(context).deleteRecursively()
+        }
+    }
+
+    /**
+     * The phone refused to install the APK without a question, see [UpdateEnd.ASK_USER]. So the same file goes to Android
+     * again, in a session that asks the user. If this does not work, the next check downloads it again, and asks.
+     */
+    fun askUser() = alone(ASK_WAIT_S) {
+        val file = file(context)
+        // Else another update has started, or all was ended.
+        if (state(context).session == 0 && file.exists()) {
+            try {
+                commit(file)
+                Log.i(TAG, "update: Android has the APK again, and must ask the user")
+            } catch (e: Exception) {
+                throw failed(e, "with a question") { why -> copy(session = 0, result = "not installed: $why") }
+            } finally {
+                folder(context).deleteRecursively()
+            }
         }
     }
 
@@ -108,9 +131,9 @@ class Updater(private val context: Context, private val source: UpdateSource = U
         }
     }
 
-    /** One at a time in the process: the job, and what the user does on the screen. */
-    private fun <T> alone(work: () -> T): T {
-        if (!LOCK.tryLock()) throw UpdateException("another check or update runs now")
+    /** One at a time in the process: the job, and what the user does on the screen. Waits for another one only [waitS] seconds. */
+    private fun <T> alone(waitS: Long = 0, work: () -> T): T {
+        if (!LOCK.tryLock(waitS, TimeUnit.SECONDS)) throw UpdateException("another check or update runs now")
         try {
             return work()
         } finally {
@@ -132,11 +155,15 @@ class Updater(private val context: Context, private val source: UpdateSource = U
         UpdatePlan.checkApk(release, BuildConfig.VERSION_CODE, context.packageName, info?.packageName, info?.versionCode)
     }
 
-    private fun commit(file: File) {
+    /** Gives the APK to Android. Returns true when Android may install it without a question to the user. */
+    private fun commit(file: File): Boolean {
+        val mustAsk = state(context).mustAsk(Build.VERSION.SDK_INT)
         val params = SessionParams(SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
         params.setSize(file.length())
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(SessionParams.USER_ACTION_NOT_REQUIRED)
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(if (mustAsk) SessionParams.USER_ACTION_REQUIRED else SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
@@ -154,6 +181,7 @@ class Updater(private val context: Context, private val source: UpdateSource = U
             abandon(installer, id)
             throw e
         }
+        return !mustAsk
     }
 
     /** Where Android sends its answers: to [answer]. Mutable, as Android puts them into the intent. */
@@ -162,15 +190,18 @@ class Updater(private val context: Context, private val source: UpdateSource = U
         PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0,
     ).intentSender
 
-    /** What Android says about the install: it asks for a tap, or it is done, or it did not work. */
-    fun answer(intent: Intent) {
+    /**
+     * What Android says about the install: it asks for a tap, or it is done, or it did not work. Returns true when
+     * [askUser] must come next, not on the main thread.
+     */
+    fun answer(intent: Intent): Boolean {
         val state = state(context)
         // Else it is about an old session, which [clean] ended.
-        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != state.session) return
+        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != state.session) return false
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
-                val question = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                val question = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return false
                 Log.i(TAG, "update to ${state.newest}: Android asks the user")
                 change(context) { it.asked() }
                 notify(R.string.update_ready, R.string.update_ready_text, state.newest, question, autoCancel = false)
@@ -183,11 +214,20 @@ class Updater(private val context: Context, private val source: UpdateSource = U
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Log.w(TAG, "update to ${state.newest}: not installed: $why")
                 val aborted = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, 0) == PackageInstaller.STATUS_FAILURE_ABORTED
-                val no = UpdatePlan.saidNo(aborted, why, context.packageManager.canRequestPackageInstalls())
-                change(context) { it.copy(session = 0, refused = no, result = "not installed: $why") }
+                val end = UpdatePlan.end(aborted, why, context.packageManager.canRequestPackageInstalls(), state.mustAsk(Build.VERSION.SDK_INT))
+                var same = false // Else another thread has started something new just now.
+                change(context) {
+                    same = it.session == state.session
+                    if (same) it.ended(end, why, Build.FINGERPRINT) else it
+                }
+                if (!same) return false
                 notifications(context).cancel(NOTIFICATION_ID)
+                if (end == UpdateEnd.ASK_USER) return true
+                folder(context).deleteRecursively()
+                if (end == UpdateEnd.OPEN_PAGE) notifyNew(Release(state.newest, JSONArray()))
             }
         }
+        return false
     }
 
     private fun waits(state: UpdateState) = state.waits(committed) && installer.getSessionInfo(state.session) != null
@@ -228,6 +268,9 @@ class Updater(private val context: Context, private val source: UpdateSource = U
         private const val CHANNEL = "update"
         private const val NOTIFICATION_ID = 2
 
+        /** Much less than the time that Android gives a receiver in the background. */
+        private const val ASK_WAIT_S = 10L
+
         /** See [alone]. */
         private val LOCK = ReentrantLock()
 
@@ -241,7 +284,10 @@ class Updater(private val context: Context, private val source: UpdateSource = U
         fun replaced(context: Context) {
             try {
                 change(context) {
-                    it.copy(notified = false, tries = 0, refused = false, session = 0, result = if (it.newest == BuildConfig.VERSION_NAME) "installed" else "")
+                    it.copy(
+                        notified = false, tries = 0, refused = false, session = 0, blocked = false,
+                        result = if (it.newest == BuildConfig.VERSION_NAME) "installed" else "",
+                    )
                 }
                 clean(context)
             } catch (e: RuntimeException) {
@@ -285,9 +331,11 @@ class Updater(private val context: Context, private val source: UpdateSource = U
         }
 
         private fun folder(context: Context) = File(context.cacheDir, "update")
+        private fun file(context: Context) = File(folder(context), "update.apk")
         private fun notifications(context: Context) = context.getSystemService(NotificationManager::class.java)
 
-        fun state(context: Context): UpdateState {
+        /** [build]: of the system. */
+        fun state(context: Context, build: String = Build.FINGERPRINT): UpdateState {
             val p = context.getSharedPreferences(AgentService.PREFS, MODE_PRIVATE)
             fun text(key: String) = p.getString("update_$key", null).orEmpty()
             return UpdateState(
@@ -295,19 +343,22 @@ class Updater(private val context: Context, private val source: UpdateSource = U
                 notified = p.getBoolean("update_notified", false), tries = p.getInt("update_tries", 0),
                 triedMs = p.getLong("update_tried", 0), refused = p.getBoolean("update_refused", false),
                 session = p.getInt("update_session", 0), result = text("result"),
-            )
+                blocked = p.getBoolean("update_blocked", false), noSilent = text("no_silent"),
+            ).on(build)
         }
+
+        @Synchronized
+        private fun change(context: Context, change: (UpdateState) -> UpdateState) = save(context, change(state(context)))
 
         /** commit(), not apply(): Android ends the process at the install. */
         @SuppressLint("ApplySharedPref")
-        @Synchronized
-        private fun change(context: Context, change: (UpdateState) -> UpdateState) {
-            val s = change(state(context))
+        internal fun save(context: Context, s: UpdateState) {
             context.getSharedPreferences(AgentService.PREFS, MODE_PRIVATE).edit()
                 .putLong("update_checked", s.checkedMs).putString("update_check_error", s.checkError).putString("update_newest", s.newest)
                 .putBoolean("update_notified", s.notified).putInt("update_tries", s.tries)
                 .putLong("update_tried", s.triedMs).putBoolean("update_refused", s.refused)
                 .putInt("update_session", s.session).putString("update_result", s.result)
+                .putBoolean("update_blocked", s.blocked).putString("update_no_silent", s.noSilent)
                 .commit()
         }
     }
@@ -317,7 +368,19 @@ class Updater(private val context: Context, private val source: UpdateSource = U
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try {
-            Updater(context).answer(intent)
+            val updater = Updater(context.applicationContext)
+            if (!updater.answer(intent)) return
+            val pending = goAsync() // Keeps the process until the end of the thread.
+            Thread({
+                try {
+                    updater.askUser()
+                } catch (e: Throwable) {
+                    // As in UpdateJob. The next check asks.
+                    Log.w(AgentService.TAG, "update: the user was not asked now: ${e.message}")
+                } finally {
+                    pending.finish()
+                }
+            }, "agent-update").start()
         } catch (e: RuntimeException) {
             Log.e(AgentService.TAG, "update: the answer of Android was not used", e)
         }

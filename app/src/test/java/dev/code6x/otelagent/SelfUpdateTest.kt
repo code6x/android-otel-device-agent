@@ -1,5 +1,8 @@
 package dev.code6x.otelagent
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import dev.code6x.otelagent.config.SelfUpdateConfig
 import dev.code6x.otelagent.config.UpdateMode
 import org.json.JSONArray
@@ -9,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 
 class SelfUpdateTest {
     private val sha = "0123456789abcdef".repeat(4)
@@ -128,6 +132,147 @@ class SelfUpdateTest {
         for (why in listOf(null, "", "INSTALL_FAILED_ABORTED: Session was abandoned", "INSTALL_FAILED_VERIFICATION_FAILURE")) {
             assertFalse(UpdatePlan.saidNo(true, why, allowed = true))
         }
+    }
+
+    private val noQuestion = "INSTALL_FAILED_ABORTED: Permission denied"
+
+    /** What the app does with an answer of Android that is not good, on the system `build 1`. */
+    private fun UpdateState.answered(why: String, aborted: Boolean = true, allowed: Boolean = true) =
+        ended(UpdatePlan.end(aborted, why, allowed, mustAsk(36)), why, "build 1")
+
+    /** A silent install of 0.8.0 that this phone refused, after [tries] downloads. */
+    private fun refusedSilent(tries: Int = 1) =
+        UpdateState(newest = "0.8.0", tries = tries, triedMs = now, session = 7).answered(noQuestion)
+
+    /** Then the session that must ask the user, and its question. */
+    private fun question() = refusedSilent().copy(session = 8).asked()
+
+    @Test fun onlyThePhoneRefusesAnInstallWithoutAQuestion() {
+        assertEquals(UpdateEnd.ASK_USER, UpdatePlan.end(true, noQuestion, allowed = true, mustAsk = false))
+        assertEquals(UpdateEnd.OPEN_PAGE, UpdatePlan.end(true, noQuestion, allowed = true, mustAsk = true))
+        for (mustAsk in listOf(false, true)) {
+            assertEquals(UpdateEnd.SAID_NO, UpdatePlan.end(true, "INSTALL_FAILED_ABORTED: User rejected permissions", allowed = true, mustAsk))
+            // All else is as it was before: also on other phones.
+            assertEquals(UpdateEnd.FAILED, UpdatePlan.end(true, "INSTALL_FAILED_ABORTED: User rejected permissions", allowed = false, mustAsk))
+            assertEquals(UpdateEnd.FAILED, UpdatePlan.end(false, noQuestion, allowed = true, mustAsk))
+            for (why in listOf(null, "", "INSTALL_FAILED_ABORTED: Session was abandoned", "INSTALL_FAILED_UPDATE_INCOMPATIBLE: other key")) {
+                for (aborted in listOf(false, true)) assertEquals(UpdateEnd.FAILED, UpdatePlan.end(aborted, why, allowed = true, mustAsk))
+            }
+        }
+    }
+
+    @Test fun anotherPhoneIsNeverAskedByTheApp() {
+        val failed = UpdateState(newest = "0.8.0", tries = 1, triedMs = now, session = 7).answered("INSTALL_FAILED_VERIFICATION_FAILURE", aborted = false)
+        assertEquals(UpdateState(newest = "0.8.0", tries = 1, triedMs = now, result = "not installed: INSTALL_FAILED_VERIFICATION_FAILURE"), failed)
+        for (state in listOf(UpdateState(), failed, failed.asked(), failed.about("0.9.0"))) {
+            for (sdk in 31..36) assertFalse(state.mustAsk(sdk))
+            // There Android asks each time.
+            for (sdk in 26..30) assertTrue(state.mustAsk(sdk))
+        }
+    }
+
+    @Test fun afterARefusalTheUserIsAsked() {
+        // Also after the last try: the pause must not hide the question.
+        for (tries in 1..4) {
+            val state = refusedSilent(tries)
+            assertTrue(state.mustAsk(36))
+            assertFalse(state.refused)
+            assertEquals(0, state.session)
+            assertTrue(state.result, state.result.startsWith("this phone does not install it without your OK ($noQuestion)"))
+            // When the question did not come at once, for example because the app was ended, the next check brings it.
+            assertEquals(UpdateStep.INSTALL, step(UpdateMode.INSTALL, state = state))
+            // When also this does not work, there are not more downloads than else.
+            assertEquals(UpdateStep.NOTHING, step(UpdateMode.INSTALL, state = state.copy(tries = UpdatePlan.MAX_TRIES)))
+        }
+        // Also when Android had asked by itself, because "Install unknown apps" was not allowed.
+        assertTrue(UpdateState(newest = "0.8.0", session = 7).asked().answered(noQuestion).mustAsk(36))
+    }
+
+    @Test fun whenTheQuestionIsRefusedTooThereIsOneNotificationForTheReleasePage() {
+        for (before in listOf(question(), refusedSilent().copy(session = 8), question().copy(notified = true))) {
+            val state = before.answered(noQuestion)
+            assertEquals(0, state.session)
+            assertFalse(state.refused)
+            assertTrue(state.result, state.result.startsWith("not installed: this phone refuses it, also with a question to you ($noQuestion)"))
+            // Not shown yet, for example because notifications are not allowed. It must come also when the mode was `notify` before.
+            assertEquals(UpdateStep.NOTIFY, step(UpdateMode.INSTALL, state = state))
+            val shown = state.copy(notified = true)
+            for (mode in UpdateMode.entries) assertEquals(UpdateStep.NOTHING, step(mode, state = shown))
+            // The user pressed the button, which takes the notification away, and the phone refused it once more.
+            assertEquals(UpdateStep.NOTIFY, step(UpdateMode.INSTALL, state = shown.copy(session = 9).asked().answered(noQuestion)))
+        }
+    }
+
+    @Test fun aQuestionThatFailsForAnotherReasonDoesNotComeBackAtEachCheck() {
+        val state = question().answered("INSTALL_FAILED_INTERNAL_ERROR", aborted = false)
+        assertFalse(state.refused || state.blocked)
+        assertEquals(UpdateStep.NOTHING, step(UpdateMode.INSTALL, state = state))
+        assertEquals(UpdateStep.INSTALL, step(UpdateMode.INSTALL, state = state.copy(triedMs = now - UpdatePlan.PAUSE_MS)))
+        // Other phones: as it was.
+        val other = UpdateState(newest = "0.8.0", tries = 1, triedMs = now, session = 7).asked().answered("INSTALL_FAILED_INTERNAL_ERROR", aborted = false)
+        assertEquals(UpdateStep.INSTALL, step(UpdateMode.INSTALL, state = other))
+    }
+
+    @Test fun theUserCanSayNoToTheQuestion() {
+        val state = question().answered("INSTALL_FAILED_ABORTED: User rejected permissions")
+        assertTrue(state.refused)
+        assertFalse(state.blocked)
+        assertEquals(UpdateStep.NOTHING, step(UpdateMode.INSTALL, state = state))
+        assertTrue(state.mustAsk(36))
+    }
+
+    @Test fun theNextVersionGoesStraightToTheQuestion() {
+        for (old in listOf(refusedSilent(), question(), question().answered(noQuestion).copy(notified = true))) {
+            val next = old.found("0.9.0", 9)
+            assertEquals(UpdateState(checkedMs = 9, newest = "0.9.0", noSilent = "build 1"), next)
+            assertEquals(UpdateStep.INSTALL, step(UpdateMode.INSTALL, "0.9.0", next))
+            assertTrue(next.mustAsk(36))
+        }
+    }
+
+    @Test fun anotherBuildOfTheSystemIsTriedWithoutAQuestion() {
+        for (state in listOf(refusedSilent(), question().answered(noQuestion).copy(notified = true))) {
+            assertEquals(state, state.on("build 1"))
+            val new = state.on("build 2")
+            assertFalse(new.mustAsk(36))
+            assertEquals(UpdateStep.INSTALL, step(UpdateMode.INSTALL, state = new))
+        }
+        // A no of the user is not about the system.
+        assertTrue(question().answered("INSTALL_FAILED_ABORTED: User rejected permissions").on("build 2").refused)
+        assertEquals(UpdateState(newest = "0.8.0"), UpdateState(newest = "0.8.0").on("build 2"))
+    }
+
+    /** A context that keeps the settings of the app in [saved]. */
+    private fun context(saved: MutableMap<String, Any?>): Context = object : ContextWrapper(null) {
+        private fun <T> proxy(type: Class<T>, answer: (String, List<Any?>, Any) -> Any?): T = type.cast(
+            Proxy.newProxyInstance(javaClass.classLoader, arrayOf(type)) { self, method, args -> answer(method.name, args.orEmpty().toList(), self) },
+        )!!
+
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = proxy(SharedPreferences::class.java) { read, args, _ ->
+            if (read == "edit") proxy(SharedPreferences.Editor::class.java) { write, new, editor ->
+                if (write == "commit") true else editor.also { saved[new[0] as String] = new[1] }
+            } else saved.getOrDefault(args[0] as String, args[1])
+        }
+    }
+
+    @Test fun theStateIsSaved() {
+        val saved = mutableMapOf<String, Any?>()
+        val all = UpdateState(5, "no network", "0.8.0", true, 3, 4, true, 7, "not installed", blocked = true, noSilent = "build 1")
+        Updater.save(context(saved), all)
+        assertEquals(all, Updater.state(context(saved), "build 1"))
+        assertEquals(all.copy(blocked = false, noSilent = ""), Updater.state(context(saved), "build 2"))
+    }
+
+    @Test fun theStateOfAnOlderVersionOfTheAppIsRead() {
+        val saved = mutableMapOf<String, Any?>(
+            "update_checked" to 5L, "update_check_error" to "", "update_newest" to "0.8.0", "update_notified" to false, "update_tries" to 3,
+            "update_tried" to now, "update_refused" to false, "update_session" to 0, "update_result" to "not installed: $noQuestion",
+        )
+        val state = Updater.state(context(saved), "build 1")
+        assertEquals(UpdateState(5, newest = "0.8.0", tries = 3, triedMs = now, result = "not installed: $noQuestion"), state)
+        // It does not know the reason, so the next version is tried without a question first.
+        assertFalse(state.about("0.9.0").mustAsk(36))
+        assertEquals(UpdateState(), Updater.state(context(mutableMapOf()), "build 1"))
     }
 
     @Test fun aNewVersionStartsAgain() {

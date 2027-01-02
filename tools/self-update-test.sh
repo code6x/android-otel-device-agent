@@ -58,6 +58,12 @@ tap_question() {
   until_true 30 tap "Version $new is ready to install" com.android.systemui &&
     until_true 30 tap '\(Install\|Update\)' 'com[a-z.]*\.packageinstaller'
 }
+# As HyperOS of Xiaomi: Android says that the phone refused to install the session that the app has now.
+refuse() {
+  local id; id=$(sh_ cat /data/data/$P/shared_prefs/agent.xml | grep 'name="update_session"' | tr -cd 0-9)
+  sh_ am broadcast -n $P/.UpdateReceiver --ei android.content.pm.extra.SESSION_ID "$id" --ei android.content.pm.extra.STATUS 3 \
+    --es android.content.pm.extra.STATUS_MESSAGE "'INSTALL_FAILED_ABORTED: Permission denied'" > /dev/null
+}
 # Goes down the screen and taps on the button for a check, until the app says why there is no update. The button can
 # be under the navigation bar: then the tap leaves the app, and the next one comes after some more pixels.
 says_why() {
@@ -133,6 +139,31 @@ dismiss
 check "the next check" job
 sleep 4
 check "shows no other one for the same version" shows_nothing
+
+part "a phone that refuses an install without a question"
+self_update install
+fresh "$T/OLD.apk" self-update
+start
+check "Android waits for a tap" until_true 30 shows "Version $new is ready to install"
+before=$(downloads)
+if [ "$sdk" -ge 31 ]; then
+  allow_install # So only the app itself wants the question from now on.
+  after_30
+  refuse
+  check "after a refusal the app remembers it" until_true 30 says 'update_no_silent">[^<]'
+  check "and lets Android ask" until_true 30 says 'waits for your OK'
+  check "with a notification" until_true 10 shows "Version $new is ready to install"
+  check "the next check" job
+  sleep 4
+  check "does not install it without a tap" is_version "$old"
+fi
+refuse
+check "after a refusal of the question, a notification for the release page" until_true 30 shows "Version $new is available"
+dismiss
+check "the next check" job
+sleep 4
+check "shows no other one" shows_nothing
+check "and all this was one download" [ "$(downloads)" -eq "$before" ]
 
 part "without \"Install unknown apps\""
 self_update install
